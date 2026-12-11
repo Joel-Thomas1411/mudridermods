@@ -25,6 +25,7 @@ export class TagGame {
     this.state = null;
     this.skew = 0;             // server clock minus local clock, so timers agree across machines
     this.dead = false;
+    this.active = true;        // false when the room is in another game mode: the HUD stays hidden
     this.dismissed = false;    // results banner closed by the player
     this.notice = '';
     this.noticeUntil = 0;
@@ -86,8 +87,15 @@ export class TagGame {
     this.noticeUntil = Date.now() + 6000;
   }
 
+  // Called by RoomModes when the room's game mode changes.
+  setActive(on) {
+    this.active = !!on;
+    if (!this.active) this.state = null;
+    this.render();
+  }
+
   update(m) {
-    if (this.dead || !m || typeof m !== 'object' || !m.state || typeof m.state !== 'object') return;
+    if (this.dead || !this.active || !m || typeof m !== 'object' || !m.state || typeof m.state !== 'object') return;
     const before = this.state?.phase;
     this.state = m.state;
     this.skew = (Number(m.now) || Date.now()) - Date.now();
@@ -97,6 +105,7 @@ export class TagGame {
   }
 
   error(message) {
+    if (!this.active) return;
     this.setNotice(message || 'Tag error');
     this.render();
   }
@@ -125,6 +134,7 @@ export class TagGame {
 
   render() {
     if (this.dead) return;
+    if (!this.active) { this.panel.hidden = true; this.banner.hidden = true; return; }
     const s = this.state;
     const phase = s?.phase ?? 'idle';
     const me = this.room.id;
