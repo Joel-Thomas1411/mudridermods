@@ -41,7 +41,10 @@ const KEY_MUSIC_VOL = 'mudrider-music-volume';
 const KEY_GAME_VOL = 'mudrider-game-volume';
 const KEY_SESSION_LOCK = 'mudrider-music-session-track';
 
+// Returns a number 0..1, or null when there is no usable value. null/undefined/blank must be null: Number(null) is 0,
+// which would silently turn "nothing saved yet" into "muted" and defeat the ?? defaults below.
 const clamp01 = v => {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : null;
 };
