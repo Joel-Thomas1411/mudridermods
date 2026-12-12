@@ -49,6 +49,26 @@ const {
   mapFromPath
 } = await import('./site/game/music.js');
 
+// 0. First visit: nothing saved yet, so the defaults apply. (A missing setting must NOT read as volume 0.)
+assert.equal(getMusicVolume(), 0.7, 'music volume must default to 70% on a first visit');
+assert.equal(getGameVolume(), 1, 'game volume must default to 100% on a first visit');
+assert.equal(musicPlayer.getState().musicVolume, 0.7);
+assert.equal(musicPlayer.getState().gameVolume, 1);
+// Junk or empty saved values fall back to the defaults too, but a real saved 0 (muted by the player) is respected.
+for (const junk of ['', 'abc', 'NaN', 'undefined', ' ']) {
+  localStorage.setItem('mudrider-music-volume', junk);
+  localStorage.setItem('mudrider-game-volume', junk);
+  assert.equal(getMusicVolume(), 0.7, 'junk ' + JSON.stringify(junk));
+  assert.equal(getGameVolume(), 1, 'junk ' + JSON.stringify(junk));
+}
+localStorage.setItem('mudrider-music-volume', '0');
+localStorage.setItem('mudrider-game-volume', '0');
+assert.equal(getMusicVolume(), 0); assert.equal(getGameVolume(), 0);
+localStorage.setItem('mudrider-music-volume', '0.35');
+assert.equal(getMusicVolume(), 0.35);
+localStorage.removeItem('mudrider-music-volume'); localStorage.removeItem('mudrider-game-volume');
+assert.equal(getMusicVolume(), 0.7); assert.equal(getGameVolume(), 1);
+
 // 1. Verify all 13 .ogg files exist on disk and match TRACKS.
 assert.equal(TRACKS.length, 13);
 for (const tr of TRACKS) {
