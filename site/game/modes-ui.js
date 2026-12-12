@@ -11,6 +11,7 @@
 import { TagGame } from './tag-ui.js';
 import { RaceGame } from './race-ui.js';
 import { TimeAttackGame } from './timeattack-ui.js';
+import { musicPlayer, mapFromPath } from './music.js';
 
 export const MODE_INFO = Object.freeze({
   freeroam: { label: 'Free Roam', blurb: 'Ride the map together. No rules, no scores.' },
@@ -112,6 +113,8 @@ export class RoomModes {
     this.race.setActive(next === 'race');
     this.ta.setActive(next === 'timeattack');
     this.room.setGhostMode?.(next === 'timeattack');   // other riders become see-through ghosts
+    const map = this.room.room?.map ?? (typeof location !== 'undefined' ? mapFromPath(location.pathname) : null);
+    musicPlayer.setContext({ mode: next, map, modeActive: false });
     if (!this.isHost) this.pickerOpen = false;
     this.render();
   }
@@ -129,6 +132,7 @@ export class RoomModes {
     this.race.reset();
     this.ta.reset();
     this.room.setGhostMode?.(false);
+    musicPlayer.setMode(null, false);
     this.render();
   }
 
@@ -164,6 +168,7 @@ export class RoomModes {
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    musicPlayer.setMode(null, false);
     this.overlay.remove();
     this.row.remove();
     this.tag.dispose();

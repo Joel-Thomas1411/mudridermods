@@ -8,7 +8,15 @@
   Cache-Control: no-cache, no-store, must-revalidate
 /check.html
   Cache-Control: no-cache, no-store, must-revalidate
+/game/*.js
+  Content-Type: text/javascript; charset=utf-8
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-cache, must-revalidate
 /game/assets/*.js
   Content-Type: text/javascript; charset=utf-8
+  X-Content-Type-Options: nosniff
+  Cache-Control: no-cache, must-revalidate
+/game/audio/music/*.ogg
+  Content-Type: audio/ogg
   X-Content-Type-Options: nosniff
   Cache-Control: public, max-age=31536000, immutable

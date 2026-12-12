@@ -11,6 +11,8 @@
 
 import { fmtTime } from './race-ui.js';
 
+import { musicPlayer } from './music.js';
+
 const MINUTES = [3, 5, 10];
 
 const make = (tag, css, text) => {
@@ -109,7 +111,11 @@ export class TimeAttackGame {
     const before = this.state?.phase;
     this.state = m.state;
     this.skew = (Number(m.now) || Date.now()) - Date.now();
-    if (m.state.phase !== before) this.dismissed = false;
+    if (m.state.phase !== before) {
+      this.dismissed = false;
+      const active = m.state.phase === 'running';
+      musicPlayer.setMode('timeattack', active, active && before !== 'running');
+    }
     if (m.state.notice) this.setNotice(m.state.notice);
     this.render();
   }

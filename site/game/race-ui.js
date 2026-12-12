@@ -9,6 +9,8 @@
 // Client messages:  {type:'race', action:'start'|'cancel'}   (host only)
 //                   {type:'race', action:'finish', ms}
 
+import { musicPlayer } from './music.js';
+
 const COUNTDOWN_MS = 3000;   // the game's own countdown (game.countdown = 3)
 
 const make = (tag, css, text) => {
@@ -129,7 +131,11 @@ export class RaceGame {
     const before = this.state?.phase;
     this.state = m.state;
     this.skew = (Number(m.now) || Date.now()) - Date.now();
-    if (m.state.phase !== before) this.dismissed = false;
+    if (m.state.phase !== before) {
+      this.dismissed = false;
+      const active = m.state.phase === 'countdown' || m.state.phase === 'running';
+      musicPlayer.setMode('race', active, before !== 'countdown' && m.state.phase === 'countdown');
+    }
     if (m.state.notice) this.setNotice(m.state.notice);
     this.render();
   }

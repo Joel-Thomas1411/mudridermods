@@ -7,6 +7,8 @@
 // Client message:
 //   {type:'tag', action:'start', minutes}
 
+import { musicPlayer } from './music.js';
+
 const fmt = ms => {
   const s = Math.max(0, Math.round(ms / 1000));
   return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
@@ -99,7 +101,12 @@ export class TagGame {
     const before = this.state?.phase;
     this.state = m.state;
     this.skew = (Number(m.now) || Date.now()) - Date.now();
-    if (m.state.phase !== before) this.dismissed = false;
+    if (m.state.phase !== before) {
+      this.dismissed = false;
+      const active = m.state.phase === 'waiting' || m.state.phase === 'running';
+      const started = active && before !== 'waiting' && before !== 'running';
+      musicPlayer.setMode('tag', active, started);
+    }
     if (m.state.notice) this.setNotice(m.state.notice);
     this.render();
   }
