@@ -10,13 +10,15 @@
 
 import { TagGame } from './tag-ui.js';
 import { RaceGame } from './race-ui.js';
+import { TimeAttackGame } from './timeattack-ui.js';
 
 export const MODE_INFO = Object.freeze({
   freeroam: { label: 'Free Roam', blurb: 'Ride the map together. No rules, no scores.' },
   race: { label: 'Race', blurb: 'Everyone starts together at the gate. First across the finish line wins.' },
+  timeattack: { label: 'Time Attack', blurb: 'Set your fastest run before the clock runs out. Best single run wins. Other riders show as ghosts.' },
   tag: { label: 'Tag', blurb: 'One rider is IT. Touch another rider to pass it on. Least time as IT wins.' }
 });
-const ORDER = ['race', 'freeroam', 'tag'];
+const ORDER = ['race', 'timeattack', 'freeroam', 'tag'];
 
 const make = (tag, css, text) => {
   const el = document.createElement(tag);
@@ -46,8 +48,10 @@ export class RoomModes {
 
     this.tag = new TagGame(room, hud);
     this.race = new RaceGame(room, hud);
+    this.ta = new TimeAttackGame(room, hud);
     this.tag.setActive(false);
     this.race.setActive(false);
+    this.ta.setActive(false);
 
     this.overlay = this.buildPicker();
     document.body.append(this.overlay);
@@ -106,6 +110,8 @@ export class RoomModes {
     if (prev !== undefined && prev !== next && next) this.setNotice('Mode: ' + MODE_INFO[next].label);
     this.tag.setActive(next === 'tag');
     this.race.setActive(next === 'race');
+    this.ta.setActive(next === 'timeattack');
+    this.room.setGhostMode?.(next === 'timeattack');   // other riders become see-through ghosts
     if (!this.isHost) this.pickerOpen = false;
     this.render();
   }
@@ -121,11 +127,14 @@ export class RoomModes {
     this.pickerOpen = false;
     this.tag.reset();
     this.race.reset();
+    this.ta.reset();
+    this.room.setGhostMode?.(false);
     this.render();
   }
 
   tick() {
     this.race.tick();
+    this.ta.tick();
   }
 
   render() {
@@ -159,5 +168,6 @@ export class RoomModes {
     this.row.remove();
     this.tag.dispose();
     this.race.dispose();
+    this.ta.dispose();
   }
 }
