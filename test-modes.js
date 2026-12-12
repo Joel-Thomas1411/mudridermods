@@ -91,7 +91,7 @@ const room = new RideRoom({
 });
 const send = (ws, m) => room.webSocketMessage(ws, JSON.stringify(m));
 
-assert.deepEqual(MODES, ['freeroam', 'race', 'tag']);
+assert.deepEqual(MODES, ['freeroam', 'race', 'timeattack', 'tag']);
 assert(validMode('race') && !validMode('battle') && !validMode(null));
 
 // first rider into a new room: mode is unset and they are the host
