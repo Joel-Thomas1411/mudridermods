@@ -36,7 +36,7 @@ export class RoomModes {
     this.noticeUntil = 0;
 
     // --- mode row, inside the existing room panel (built first so it sits above the Tag/Race rows) ---
-    this.row = make('div', 'margin-top:7px;border-top:1px solid #ffffff22;padding-top:7px;font:600 12px system-ui;display:flex;gap:6px;align-items:center;justify-content:space-between');
+    this.row = make('div', 'margin-top:7px;border-top:1px solid #ffffff22;padding-top:7px;font:600 12px system-ui;display:flex;gap:6px;align-items:center;justify-content:space-between;display:none');
     this.label = make('span', 'line-height:1.35;overflow-wrap:anywhere;flex:1');
     this.changeButton = make('button', 'background:#303744;color:#fff;border:1px solid #ffffff22;border-radius:4px;padding:5px 8px;font:inherit;cursor:pointer;white-space:nowrap', 'Change mode');
     this.changeButton.type = 'button';
@@ -58,7 +58,7 @@ export class RoomModes {
 
   buildPicker() {
     const overlay = make('div', 'position:fixed;inset:0;z-index:40;background:#0b0e14cc;display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:auto');
-    overlay.hidden = true;
+    overlay.style.display = 'none';   // not the hidden attribute: an inline display would override it
     const card = make('div', 'background:#141820;color:#fff;border:1px solid #ffffff30;border-radius:8px;padding:16px;width:min(420px,100%);font:600 13px system-ui;box-shadow:0 12px 40px #000a');
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', 'Choose game mode');
@@ -133,8 +133,8 @@ export class RoomModes {
     const known = this.mode !== undefined;
     const current = this.mode ? MODE_INFO[this.mode].label : 'Free Roam';
     const notice = Date.now() < this.noticeUntil ? ' | ' + this.notice : '';
-    this.row.hidden = !known;
-    if (!known) { this.overlay.hidden = true; return; }
+    this.row.style.display = known ? 'flex' : 'none';
+    if (!known) { this.overlay.style.display = 'none'; return; }
 
     if (this.mode === null && !this.isHost) this.label.textContent = 'Mode: Free Roam (the host is choosing a mode)' + notice;
     else this.label.textContent = 'Mode: ' + current + notice;
@@ -142,7 +142,7 @@ export class RoomModes {
 
     // New room (nothing chosen yet): the host must pick. Otherwise only when they asked to change it.
     const open = this.isHost && (this.mode === null || this.pickerOpen);
-    this.overlay.hidden = !open;
+    this.overlay.style.display = open ? 'flex' : 'none';
     if (open) {
       const fresh = this.mode === null;
       this.pickerTitle.textContent = fresh ? 'CHOOSE A GAME MODE' : 'CHANGE GAME MODE';
