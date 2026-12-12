@@ -216,28 +216,28 @@ function clientRoom(id) {
   // host of a new room sees the menu; others do not
   const hostRoom = clientRoom('h'), guestRoom = clientRoom('g');
   const host = new RoomModes(hostRoom, el()), guest = new RoomModes(guestRoom, el());
-  assert.equal(host.overlay.hidden, true);                              // nothing is shown before the server speaks
+  assert.equal(host.overlay.style.display, 'none');                    // nothing is shown before the server speaks
   host.setMode({ type: 'mode', mode: null, host: 'h', now: 0 }); guest.setMode({ type: 'mode', mode: null, host: 'h', now: 0 });
-  assert.equal(host.overlay.hidden, false); assert.equal(guest.overlay.hidden, true);
+  assert.equal(host.overlay.style.display, 'flex'); assert.equal(guest.overlay.style.display, 'none');
   assert.equal(host.cancelButton.hidden, true);                         // a new room cannot skip the choice
   assert.match(guest.label.textContent, /host is choosing/);
   // picking sends the choice and the server's reply closes the menu
   host.buttons.race.onclick();
   assert.deepEqual(hostRoom.sent.at(-1), { type: 'mode', mode: 'race' });
   host.setMode({ type: 'mode', mode: 'race', host: 'h', now: 0 }); guest.setMode({ type: 'mode', mode: 'race', host: 'h', now: 0 });
-  assert.equal(host.overlay.hidden, true); assert.equal(host.race.active, true); assert.equal(host.tag.active, false);
+  assert.equal(host.overlay.style.display, 'none'); assert.equal(host.race.active, true); assert.equal(host.tag.active, false);
   assert.equal(guest.changeButton.style.display, 'none'); assert.equal(host.changeButton.style.display, '');
   // host can reopen it later and cancel
-  host.changeButton.onclick(); assert.equal(host.overlay.hidden, false); assert.equal(host.cancelButton.hidden, false);
-  host.cancelButton.onclick(); assert.equal(host.overlay.hidden, true);
+  host.changeButton.onclick(); assert.equal(host.overlay.style.display, 'flex'); assert.equal(host.cancelButton.hidden, false);
+  host.cancelButton.onclick(); assert.equal(host.overlay.style.display, 'none');
   // switching to free roam hides both game HUDs
   host.setMode({ type: 'mode', mode: 'freeroam', host: 'h', now: 0 });
   assert.equal(host.race.active, false); assert.equal(host.tag.active, false); assert.equal(host.race.banner.hidden, true); assert.equal(host.tag.banner.hidden, true);
   // host handover opens the menu for the new host of a still-unset room
-  const g2 = new RoomModes(clientRoom('g'), el()); g2.setMode({ mode: null, host: 'x' }); assert.equal(g2.overlay.hidden, true);
-  g2.setMode({ mode: null, host: 'g' }); assert.equal(g2.overlay.hidden, false);
+  const g2 = new RoomModes(clientRoom('g'), el()); g2.setMode({ mode: null, host: 'x' }); assert.equal(g2.overlay.style.display, 'none');
+  g2.setMode({ mode: null, host: 'g' }); assert.equal(g2.overlay.style.display, 'flex');
   // losing the connection clears everything
-  host.reset(); assert.equal(host.overlay.hidden, true);
+  host.reset(); assert.equal(host.overlay.style.display, 'none'); assert.equal(host.row.style.display, 'none');
   host.dispose(); guest.dispose(); g2.dispose();
 
   // Race: the run starts at GO - 3s, once, and the finish is reported once
