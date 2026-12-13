@@ -292,6 +292,7 @@ class MusicPlayer {
     const effectiveScreen = (ctx.modeActive && (ctx.mode === 'tag' || ctx.mode === 'race'))
       ? 'ride'
       : ctx.screen;
+    if (effectiveScreen === 'ride' && this.runTrack) return this.runTrack;
     return pickAutoTrack({
       screen: effectiveScreen,
       mode: ctx.mode,
@@ -303,10 +304,19 @@ class MusicPlayer {
   /**
    * Update screen ('menu' | 'ride'), map, multiplayer mode, or round counter.
    */
-  setContext(patch = {}) {
+  setContext({ newRun = false, ...patch } = {}) {
     const prev = this.context;
     const next = { ...prev, ...patch };
     this.context = next;
+
+    // A run started from the top gets a random track; respawns never come through here.
+    if (next.mode !== prev.mode || next.map !== prev.map || next.round !== prev.round) this.runTrack = null;
+    if (newRun) {
+      const pool = next.mode === 'tag' ? TAG_POOL : next.mode === 'race' ? RACE_POOL
+        : next.mode === 'timeattack' ? TIMEATTACK_POOL : FREEROAM_POOL;
+      const choices = pool.filter(id => id !== this.runTrack);
+      this.runTrack = choices[Math.floor(Math.random() * choices.length)];
+    }
 
     const autoId = this.resolveAutoTrack(next);
     this.autoTrackId = autoId;
