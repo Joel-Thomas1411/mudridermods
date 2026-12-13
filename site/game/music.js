@@ -45,6 +45,7 @@ const KEY_SESSION_LOCK = 'mudrider-music-session-track';
 // which would silently turn "nothing saved yet" into "muted" and defeat the ?? defaults below.
 const clamp01 = v => {
   if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : null;
 };
@@ -161,6 +162,7 @@ class MusicPlayer {
     this.autoTrackId = pickAutoTrack(this.context);
     this.trackId = locked ?? this.autoTrackId;
     this.playingId = null;
+    this.loadingTrackId = null;
     this.unlocked = false;
 
     if (typeof window !== 'undefined') {
@@ -174,7 +176,7 @@ class MusicPlayer {
         if (this.ctx?.state === 'suspended' && !document.hidden) {
           this.ctx.resume().catch(() => {});
         }
-        if (this.enabled && this.playingId !== this.trackId) {
+        if (this.enabled && this.playingId !== this.trackId && this.loadingTrackId !== this.trackId) {
           this.playTrack(this.trackId);
         }
       };
@@ -228,7 +230,9 @@ class MusicPlayer {
     }
     if (on) {
       if (this.ctx?.state === 'suspended' && !document.hidden) this.ctx.resume().catch(() => {});
-      if (this.playingId !== this.trackId) this.playTrack(this.trackId);
+      if (this.playingId !== this.trackId && this.loadingTrackId !== this.trackId) {
+        this.playTrack(this.trackId);
+      }
     } else {
       this.stopCurrent(0.15);
     }
@@ -373,10 +377,12 @@ class MusicPlayer {
     if (!TRACK_MAP.has(id) || !this.enabled) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
-    if (this.playingId === id && this.currentSource) return;
+    if ((this.playingId === id && this.currentSource) || this.loadingTrackId === id) return;
 
+    this.loadingTrackId = id;
     const token = ++this.loadToken;
     const buffer = await this.loadBuffer(id);
+    if (this.loadingTrackId === id) this.loadingTrackId = null;
     if (!buffer || token !== this.loadToken || !this.enabled || this.trackId !== id) return;
 
     if (ctx.state === 'suspended' && this.unlocked && !document.hidden) {
