@@ -1,8 +1,9 @@
 import {TAG,newRound,updatePlayer,stepRound,syncRiders,publicState,hostOf} from './tag.mjs';
 import {RACE,newRace,stepRace,recordFinish,syncRacers,cancelRace,publicRace,raceActive,raceDeadline} from './race.mjs';
 import {newSession,stepSession,beginRun,recordRun,endSession,dropOpenRun,publicSession,taActive,taDeadline} from './timeattack.mjs';
+import {newCtf,startCtf,stepCtf,publicCtf} from './ctf.mjs';
 // Game modes. null = the host has not chosen yet (the room behaves as free roam until they do).
-export const MODES=Object.freeze(['freeroam','race','timeattack','tag']);
+export const MODES=Object.freeze(['freeroam','race','timeattack','tag','ctf']);
 export function validMode(m){return MODES.includes(m)}
 export const CHAT_MESSAGES=Object.freeze(['Nice trick!','Hey!','Wait up!','Follow me!','Ready?','Let’s go!','One more run?','Good run!','Thanks!','See you!']);
 // Basic room chat safety: no contact details, external links or common abuse.
@@ -16,29 +17,36 @@ export function validRoom(map,room){return MAPS.has(map)&&(room==='public'||/^[A
 export function validPose(m){return m&&m.type==='pose'&&BIKES.has(m.bike)&&Array.isArray(m.pose)&&m.pose.length===32&&m.pose[0]!==null&&m.pose.every((a,i)=>a===null?i!==0:Array.isArray(a)&&a.length===10&&a.every((v,j)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<(j<3?(i===0?100000:20):j<7?1.001:20))&&a.slice(3,7).reduce((s,x)=>s+x*x,0)>.8&&a.slice(3,7).reduce((s,x)=>s+x*x,0)<1.2&&a.slice(7).every(x=>x>=0));}
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname==='/api/multiplayer/health')return Response.json({ok:true,version:4});if(url.pathname==='/api/multiplayer/socket'){if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket required',{status:426});if(request.headers.get('Origin')!==url.origin)return new Response('Origin rejected',{status:403});const map=url.searchParams.get('map'),room=url.searchParams.get('room');if(!validRoom(map,room))return new Response('Invalid room',{status:400});return env.ROOMS.get(env.ROOMS.idFromName(map+':'+room)).fetch(request)}return env.ASSETS.fetch(request)}};
 export class RideRoom {
- constructor(ctx){this.ctx=ctx;this.pos=new Map();this.tag=null;this.race=null;this.ta=null;this.mode=null;ctx.blockConcurrencyWhile?.(async()=>{this.tag=(await ctx.storage.get('tag'))??null;this.race=(await ctx.storage.get('race'))??null;this.ta=(await ctx.storage.get('ta'))??null;const m=await ctx.storage.get('mode');this.mode=validMode(m)?m:null})}
+ constructor(ctx){this.ctx=ctx;this.pos=new Map();this.tag=null;this.race=null;this.ta=null;this.mode=null;this.ctf=null;ctx.blockConcurrencyWhile?.(async()=>{this.tag=(await ctx.storage.get('tag'))??null;this.race=(await ctx.storage.get('race'))??null;this.ta=(await ctx.storage.get('ta'))??null;this.ctf=(await ctx.storage.get('ctf'))??null;const m=await ctx.storage.get('mode');this.mode=validMode(m)?m:null})}
  sockets(){return this.ctx.getWebSockets().filter(s=>s.readyState===1)}
  send(s,m){try{s.send(JSON.stringify(m))}catch{}}
  broadcast(m,except){const payload=JSON.stringify(m);for(const s of this.sockets())if(s!==except)try{s.send(payload)}catch{}}
 
  // ---- Game modes: free roam (default), race (race.mjs) and tag (tag.mjs). Rules live in those files; this is the I/O side. ----
  roster(exclude){const list=[];for(const s of this.sockets()){if(s===exclude)continue;const a=s.deserializeAttachment();if(a)list.push({id:a.id,rider:a.rider})}return list}
- saveState(){const st=this.ctx.storage;if(!st)return;const keep=(k,v)=>Promise.resolve(v==null?st.delete(k):st.put(k,v)).catch(()=>{});keep('tag',this.tag);keep('race',this.race);keep('ta',this.ta);keep('mode',this.mode)}
- armAlarm(){const st=this.ctx.storage,t=this.tag;if(!st?.setAlarm)return;let at=0;if(this.mode==='tag')at=t?.phase==='waiting'?t.waitUntil:t?.phase==='running'?t.endsAt:0;else if(this.mode==='race')at=raceDeadline(this.race);else if(this.mode==='timeattack')at=taDeadline(this.ta);Promise.resolve(at?st.setAlarm(at):st.deleteAlarm()).catch(()=>{})}
+ saveState(){const st=this.ctx.storage;if(!st)return;const keep=(k,v)=>Promise.resolve(v==null?st.delete(k):st.put(k,v)).catch(()=>{});keep('tag',this.tag);keep('race',this.race);keep('ta',this.ta);keep('mode',this.mode);keep('ctf',this.ctf)}
+ armAlarm(){const st=this.ctx.storage,t=this.tag;if(!st?.setAlarm)return;let at=0;if(this.mode==='tag')at=t?.phase==='waiting'?t.waitUntil:t?.phase==='running'?t.endsAt:0;else if(this.mode==='race')at=raceDeadline(this.race);else if(this.mode==='timeattack')at=taDeadline(this.ta);else if(this.mode==='ctf')at=this.ctf?.phase==='running'?this.ctf.endsAt:0;Promise.resolve(at?st.setAlarm(at):st.deleteAlarm()).catch(()=>{})}
  broadcastTag(exclude){this.broadcast({type:'tag',now:Date.now(),state:publicState(this.tag,this.roster(exclude))},exclude)}
  broadcastRace(exclude){this.broadcast({type:'race',now:Date.now(),state:publicRace(this.race,this.roster(exclude))},exclude)}
  broadcastTa(exclude){this.broadcast({type:'ta',now:Date.now(),state:publicSession(this.ta,this.roster(exclude))},exclude)}
  broadcastMode(exclude){this.broadcast({type:'mode',now:Date.now(),mode:this.mode,host:hostOf(this.roster(exclude))},exclude)}
  // Save, re-arm the alarm and tell everyone. Free roam has no game state, so it only ever sends the mode.
- commit(exclude,withMode){this.saveState();this.armAlarm();if(withMode)this.broadcastMode(exclude);if(this.mode==='tag')this.broadcastTag(exclude);else if(this.mode==='race')this.broadcastRace(exclude);else if(this.mode==='timeattack')this.broadcastTa(exclude)}
+ commit(exclude,withMode){this.saveState();this.armAlarm();if(withMode)this.broadcastMode(exclude);if(this.mode==='tag')this.broadcastTag(exclude);else if(this.mode==='race')this.broadcastRace(exclude);else if(this.mode==='timeattack')this.broadcastTa(exclude);else if(this.mode==='ctf')this.broadcast({type:'ctf',now:Date.now(),state:publicCtf(this.ctf,this.roster(exclude))},exclude)}
+ tickCtf(now){if(stepCtf(this.ctf,this.roster(),this.pos,now))this.commit()}
+ onCtfMessage(ws,a,m,now){
+  if(this.mode!=='ctf'||hostOf(this.roster())!==a.id||this.ctf?.phase==='running')return;
+  this.ctf??=newCtf();let error=null;
+  if(m.action==='base'&&(m.team==='red'||m.team==='blue')){const p=this.pos.get(a.id);if(p){this.ctf.bases[m.team]=[p.x,p.y,p.z];this.ctf.phase='setup';this.ctf.notice=m.team+' base planted'}else error='Start riding first'}
+  else if(m.action==='start')error=startCtf(this.ctf,this.roster(),now);
+  if(error)this.send(ws,{type:'ctfError',message:error});else this.commit()}
  tickTag(now){const out=stepRound(this.tag,now,this.roster().map(r=>r.id),this.pos);this.tag=out.round;if(out.changed)this.commit()}
  tickTa(now){const out=stepSession(this.ta,now);this.ta=out.session;if(out.changed)this.commit()}
  tickRace(now){const out=stepRace(this.race,now);this.race=out.race;if(out.changed)this.commit()}
- onPose(a,m,now){const [x,y,z]=m.pose[0];this.pos.set(a.id,updatePlayer(this.pos.get(a.id),[x,y,z],m.live===true,now));if(this.mode==='tag'&&this.tag&&(this.tag.phase==='waiting'||this.tag.phase==='running'))this.tickTag(now);else if(this.mode==='race'&&raceActive(this.race))this.tickRace(now);else if(this.mode==='timeattack'&&taActive(this.ta))this.tickTa(now)}
+ onPose(a,m,now){const [x,y,z]=m.pose[0];this.pos.set(a.id,updatePlayer(this.pos.get(a.id),[x,y,z],m.live===true,now));if(this.mode==='tag'&&this.tag&&(this.tag.phase==='waiting'||this.tag.phase==='running'))this.tickTag(now);else if(this.mode==='race'&&raceActive(this.race))this.tickRace(now);else if(this.mode==='timeattack'&&taActive(this.ta))this.tickTa(now);else if(this.mode==='ctf')this.tickCtf(now)}
  onModeMessage(ws,a,m){
   if(hostOf(this.roster())!==a.id){this.send(ws,{type:'modeError',message:'Only the host can change the game mode'});return}
   if(!validMode(m.mode)||m.mode===this.mode)return;
-  this.mode=m.mode;this.tag=null;this.race=null;this.ta=null;this.commit(undefined,true)}
+  this.mode=m.mode;this.tag=null;this.race=null;this.ta=null;this.ctf=m.mode==='ctf'?newCtf():null;this.commit(undefined,true)}
  onTaMessage(ws,a,m,now){
   if(this.mode!=='timeattack'){this.send(ws,{type:'taError',message:'Time Attack is not the active mode'});return}
   const host=hostOf(this.roster())===a.id;
@@ -78,11 +86,11 @@ export class RideRoom {
   if(this.tag&&(this.tag.phase==='waiting'||this.tag.phase==='running'))return;
   this.tag=newRound(now,m.minutes);this.commit();this.tickTag(now)}
  // A room with one rider in it is a new room: the mode and any old game state are cleared so the host picks afresh.
- onJoin(){const roster=this.roster(),ids=roster.map(r=>r.id),now=Date.now();if(roster.length<=1){this.tag=null;this.race=null;this.ta=null;this.mode=null}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now)}this.commit(undefined,true)}
+ onJoin(){const roster=this.roster(),ids=roster.map(r=>r.id),now=Date.now();if(roster.length<=1){this.tag=null;this.race=null;this.ta=null;this.ctf=null;this.mode=null}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now)}this.commit(undefined,true)}
  onLeave(ws,a){this.pos.delete(a.id);const roster=this.roster(ws),ids=roster.map(r=>r.id),now=Date.now();if(!roster.length){this.tag=null;this.race=null;this.ta=null;this.mode=null}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now);dropOpenRun(this.ta,a.id)}this.commit(ws,true)}
- async alarm(){const now=Date.now();if(this.mode==='tag'&&this.tag)this.tickTag(now);else if(this.mode==='race')this.tickRace(now);else if(this.mode==='timeattack')this.tickTa(now);this.armAlarm()}
+ async alarm(){const now=Date.now();if(this.mode==='tag'&&this.tag)this.tickTag(now);else if(this.mode==='race')this.tickRace(now);else if(this.mode==='timeattack')this.tickTa(now);else if(this.mode==='ctf')this.tickCtf(now);this.armAlarm()}
  async fetch(request){const pair=new WebSocketPair(),client=pair[0],server=pair[1];if(this.sockets().length>=8){this.ctx.acceptWebSocket(server);this.send(server,{type:'error',message:'Room full (8 riders)'});server.close(1008,'Room full');return new Response(null,{status:101,webSocket:client})}const id=crypto.randomUUID(),used=new Set(this.sockets().map(s=>s.deserializeAttachment()?.rider));const rider=Array.from({length:8},(_,i)=>i+1).find(n=>!used.has(n));this.ctx.acceptWebSocket(server);server.serializeAttachment({id,rider,last:0,lastChat:0});this.send(server,{type:'welcome',id,count:this.sockets().length});this.broadcast({type:'count',count:this.sockets().length});this.onJoin();return new Response(null,{status:101,webSocket:client})}
- webSocketMessage(ws,message){if(typeof message!=='string'||message.length>16000)return;const a=ws.deserializeAttachment();if(!a)return;const now=Date.now();let m;try{m=JSON.parse(message)}catch{return}if(m?.type==='chat'){if(now-(a.lastChat??0)<1500)return;a.lastChat=now;ws.serializeAttachment(a);const text=Number.isInteger(m.message)?CHAT_MESSAGES[m.message]:cleanChat(m.message);if(!text){this.send(ws,{type:'chatError',message:'Message blocked. Keep chat respectful and avoid personal details or links.'});return}this.broadcast({type:'chat',id:a.id,rider:a.rider,message:text});return}if(m?.type==='tag'){this.onTagMessage(ws,a,m,now);return}if(m?.type==='mode'){this.onModeMessage(ws,a,m);return}if(m?.type==='race'){this.onRaceMessage(ws,a,m,now);return}if(m?.type==='ta'){this.onTaMessage(ws,a,m,now);return}if(now-a.last<40||!validPose(m))return;a.last=now;ws.serializeAttachment(a);this.onPose(a,m,now);this.broadcast({type:'pose',id:a.id,bike:m.bike,frame:Number.isInteger(m.frame)&&m.frame>=0&&m.frame<=0xffffff?m.frame:undefined,pose:m.pose},ws)}
+ webSocketMessage(ws,message){if(typeof message!=='string'||message.length>16000)return;const a=ws.deserializeAttachment();if(!a)return;const now=Date.now();let m;try{m=JSON.parse(message)}catch{return}if(m?.type==='chat'){if(now-(a.lastChat??0)<1500)return;a.lastChat=now;ws.serializeAttachment(a);const text=Number.isInteger(m.message)?CHAT_MESSAGES[m.message]:cleanChat(m.message);if(!text){this.send(ws,{type:'chatError',message:'Message blocked. Keep chat respectful and avoid personal details or links.'});return}this.broadcast({type:'chat',id:a.id,rider:a.rider,message:text});return}if(m?.type==='tag'){this.onTagMessage(ws,a,m,now);return}if(m?.type==='ctf'){this.onCtfMessage(ws,a,m,now);return}if(m?.type==='mode'){this.onModeMessage(ws,a,m);return}if(m?.type==='race'){this.onRaceMessage(ws,a,m,now);return}if(m?.type==='ta'){this.onTaMessage(ws,a,m,now);return}if(now-a.last<40||!validPose(m))return;a.last=now;ws.serializeAttachment(a);this.onPose(a,m,now);this.broadcast({type:'pose',id:a.id,bike:m.bike,frame:Number.isInteger(m.frame)&&m.frame>=0&&m.frame<=0xffffff?m.frame:undefined,pose:m.pose},ws)}
  webSocketClose(ws,code,reason){const a=ws.deserializeAttachment();if(a)this.broadcast({type:'leave',id:a.id},ws);this.broadcast({type:'count',count:this.sockets().filter(s=>s!==ws).length},ws);if(a)this.onLeave(ws,a);try{ws.close(code===1006?1000:code,reason)}catch{}}
  webSocketError(ws){this.webSocketClose(ws,1011,'Connection error')}
 }
