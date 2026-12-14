@@ -13,12 +13,7 @@
     }
     return realFetch(input, init);
   };
-  let taps = 0, last = 0;
-  document.addEventListener('click', async e => {
-    if (!/^(my )?(garage|车库|我的车库)$/i.test((e.target.textContent || '').trim())) return;
-    taps = Date.now() - last < 1500 ? taps + 1 : 1; last = Date.now();
-    if (taps < 5) return;
-    taps = 0;
+  async function ask() {
     const code = prompt(read() ? 'Secret code (leave empty to switch the scooter off)' : 'Secret code');
     if (code === null) return;
     try {
@@ -27,5 +22,23 @@
       else return alert('Nope.');
       location.reload();
     } catch { alert('Could not check the code. Try again.'); }
+  }
+  // The title ignores the pointer, so compare the tap position with where it is drawn.
+  const onTitle = (x, y) => [...document.querySelectorAll('body *')].some(el => {
+    if (!/^(my )?garage$|^(我的)?车库$/i.test((el.textContent || '').trim())) return false;
+    const r = el.getBoundingClientRect();
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+  });
+  let taps = 0, last = 0;
+  window.addEventListener('pointerdown', e => {
+    if (!onTitle(e.clientX, e.clientY)) return;
+    taps = Date.now() - last < 1500 ? taps + 1 : 1; last = Date.now();
+    if (taps < 5) return;
+    taps = 0;
+    setTimeout(ask, 100);
   }, true);
+  // Backup way in: add #scooter to the end of the game address.
+  const fromHash = () => { if (location.hash === '#scooter') { history.replaceState(null, '', location.pathname); ask(); } };
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
 })();
