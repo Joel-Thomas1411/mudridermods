@@ -1,7 +1,7 @@
 import {TAG,newRound,updatePlayer,stepRound,syncRiders,publicState,hostOf} from './tag.mjs';
 import {RACE,newRace,stepRace,recordFinish,syncRacers,cancelRace,publicRace,raceActive,raceDeadline} from './race.mjs';
 import {newSession,stepSession,beginRun,recordRun,endSession,dropOpenRun,publicSession,taActive,taDeadline} from './timeattack.mjs';
-import {newCtf,startCtf,stepCtf,publicCtf} from './ctf.mjs';
+import {newCtf,startCtf,stepCtf,publicCtf,syncTeams,pickTeam,shuffleTeams} from './ctf.mjs';
 // Game modes. null = the host has not chosen yet (the room behaves as free roam until they do).
 export const MODES=Object.freeze(['freeroam','race','timeattack','tag','ctf']);
 export function validMode(m){return MODES.includes(m)}
@@ -31,13 +31,19 @@ export class RideRoom {
  broadcastTa(exclude){this.broadcast({type:'ta',now:Date.now(),state:publicSession(this.ta,this.roster(exclude))},exclude)}
  broadcastMode(exclude){this.broadcast({type:'mode',now:Date.now(),mode:this.mode,host:hostOf(this.roster(exclude))},exclude)}
  // Save, re-arm the alarm and tell everyone. Free roam has no game state, so it only ever sends the mode.
- commit(exclude,withMode){this.saveState();this.armAlarm();if(withMode)this.broadcastMode(exclude);if(this.mode==='tag')this.broadcastTag(exclude);else if(this.mode==='race')this.broadcastRace(exclude);else if(this.mode==='timeattack')this.broadcastTa(exclude);else if(this.mode==='ctf')this.broadcast({type:'ctf',now:Date.now(),state:publicCtf(this.ctf,this.roster(exclude))},exclude)}
+ commit(exclude,withMode){if(this.mode==='ctf'){this.ctf??=newCtf();syncTeams(this.ctf,this.roster(exclude))}this.saveState();this.armAlarm();if(withMode)this.broadcastMode(exclude);if(this.mode==='tag')this.broadcastTag(exclude);else if(this.mode==='race')this.broadcastRace(exclude);else if(this.mode==='timeattack')this.broadcastTa(exclude);else if(this.mode==='ctf')this.broadcast({type:'ctf',now:Date.now(),state:publicCtf(this.ctf,this.roster(exclude))},exclude)}
  tickCtf(now){if(stepCtf(this.ctf,this.roster(),this.pos,now))this.commit()}
  onCtfMessage(ws,a,m,now){
-  if(this.mode!=='ctf'||hostOf(this.roster())!==a.id||this.ctf?.phase==='running')return;
-  this.ctf??=newCtf();let error=null;
-  if(m.action==='base'&&(m.team==='red'||m.team==='blue')){const p=this.pos.get(a.id);if(p){this.ctf.bases[m.team]=[p.x,p.y,p.z];this.ctf.phase='setup';this.ctf.notice=m.team+' base planted'}else error='Start riding first'}
-  else if(m.action==='start')error=startCtf(this.ctf,this.roster(),now);
+  if(this.mode!=='ctf')return;
+  const roster=this.roster(),host=hostOf(roster)===a.id;let error=null;
+  // Any rider may move themselves between teams (Mario Kart style team select); everything else is host-only.
+  if(m.action==='team'){this.ctf??=newCtf();error=pickTeam(this.ctf,roster,a.id,m.team)}
+  else{
+   if(!host||this.ctf?.phase==='running')return;
+   this.ctf??=newCtf();syncTeams(this.ctf,roster);
+   if(m.action==='base'&&(m.team==='red'||m.team==='blue')){const p=this.pos.get(a.id);if(p){this.ctf.bases[m.team]=[p.x,p.y,p.z];this.ctf.phase='setup';this.ctf.notice=m.team+' base planted'}else error='Start riding first'}
+   else if(m.action==='shuffle')error=shuffleTeams(this.ctf,roster);
+   else if(m.action==='start')error=startCtf(this.ctf,roster,now)}
   if(error)this.send(ws,{type:'ctfError',message:error});else this.commit()}
  tickTag(now){const out=stepRound(this.tag,now,this.roster().map(r=>r.id),this.pos);this.tag=out.round;if(out.changed)this.commit()}
  tickTa(now){const out=stepSession(this.ta,now);this.ta=out.session;if(out.changed)this.commit()}
@@ -87,7 +93,7 @@ export class RideRoom {
   this.tag=newRound(now,m.minutes);this.commit();this.tickTag(now)}
  // A room with one rider in it is a new room: the mode and any old game state are cleared so the host picks afresh.
  onJoin(){const roster=this.roster(),ids=roster.map(r=>r.id),now=Date.now();if(roster.length<=1){this.tag=null;this.race=null;this.ta=null;this.ctf=null;this.mode=null}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now)}this.commit(undefined,true)}
- onLeave(ws,a){this.pos.delete(a.id);const roster=this.roster(ws),ids=roster.map(r=>r.id),now=Date.now();if(!roster.length){this.tag=null;this.race=null;this.ta=null;this.mode=null}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now);dropOpenRun(this.ta,a.id)}this.commit(ws,true)}
+ onLeave(ws,a){this.pos.delete(a.id);const roster=this.roster(ws),ids=roster.map(r=>r.id),now=Date.now();if(!roster.length){this.tag=null;this.race=null;this.ta=null;this.ctf=null;this.mode=null}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now);dropOpenRun(this.ta,a.id)}this.commit(ws,true)}
  async alarm(){const now=Date.now();if(this.mode==='tag'&&this.tag)this.tickTag(now);else if(this.mode==='race')this.tickRace(now);else if(this.mode==='timeattack')this.tickTa(now);else if(this.mode==='ctf')this.tickCtf(now);this.armAlarm()}
  async fetch(request){const pair=new WebSocketPair(),client=pair[0],server=pair[1];if(this.sockets().length>=8){this.ctx.acceptWebSocket(server);this.send(server,{type:'error',message:'Room full (8 riders)'});server.close(1008,'Room full');return new Response(null,{status:101,webSocket:client})}const id=crypto.randomUUID(),used=new Set(this.sockets().map(s=>s.deserializeAttachment()?.rider));const rider=Array.from({length:8},(_,i)=>i+1).find(n=>!used.has(n));this.ctx.acceptWebSocket(server);server.serializeAttachment({id,rider,last:0,lastChat:0});this.send(server,{type:'welcome',id,count:this.sockets().length});this.broadcast({type:'count',count:this.sockets().length});this.onJoin();return new Response(null,{status:101,webSocket:client})}
  webSocketMessage(ws,message){if(typeof message!=='string'||message.length>16000)return;const a=ws.deserializeAttachment();if(!a)return;const now=Date.now();let m;try{m=JSON.parse(message)}catch{return}if(m?.type==='chat'){if(now-(a.lastChat??0)<1500)return;a.lastChat=now;ws.serializeAttachment(a);const text=Number.isInteger(m.message)?CHAT_MESSAGES[m.message]:cleanChat(m.message);if(!text){this.send(ws,{type:'chatError',message:'Message blocked. Keep chat respectful and avoid personal details or links.'});return}this.broadcast({type:'chat',id:a.id,rider:a.rider,message:text});return}if(m?.type==='tag'){this.onTagMessage(ws,a,m,now);return}if(m?.type==='ctf'){this.onCtfMessage(ws,a,m,now);return}if(m?.type==='mode'){this.onModeMessage(ws,a,m);return}if(m?.type==='race'){this.onRaceMessage(ws,a,m,now);return}if(m?.type==='ta'){this.onTaMessage(ws,a,m,now);return}if(now-a.last<40||!validPose(m))return;a.last=now;ws.serializeAttachment(a);this.onPose(a,m,now);this.broadcast({type:'pose',id:a.id,bike:m.bike,frame:Number.isInteger(m.frame)&&m.frame>=0&&m.frame<=0xffffff?m.frame:undefined,pose:m.pose},ws)}
