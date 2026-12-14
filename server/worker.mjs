@@ -1,7 +1,7 @@
 import {TAG,newRound,updatePlayer,stepRound,syncRiders,publicState,hostOf} from './tag.mjs';
 import {RACE,newRace,stepRace,recordFinish,syncRacers,cancelRace,publicRace,raceActive,raceDeadline} from './race.mjs';
 import {newSession,stepSession,beginRun,recordRun,endSession,dropOpenRun,publicSession,taActive,taDeadline} from './timeattack.mjs';
-import {newCtf,startCtf,stepCtf,publicCtf,syncTeams,pickTeam,shuffleTeams} from './ctf.mjs';
+import {newCtf,startCtf,stepCtf,publicCtf,syncTeams,pickTeam,shuffleTeams,setBase} from './ctf.mjs';
 // Game modes. null = the host has not chosen yet (the room behaves as free roam until they do).
 export const MODES=Object.freeze(['freeroam','race','timeattack','tag','ctf']);
 export function validMode(m){return MODES.includes(m)}
@@ -39,9 +39,10 @@ export class RideRoom {
   // Any rider may move themselves between teams (Mario Kart style team select); everything else is host-only.
   if(m.action==='team'){this.ctf??=newCtf();error=pickTeam(this.ctf,roster,a.id,m.team)}
   else{
-   if(!host||this.ctf?.phase==='running')return;
+   if(!host||(this.ctf?.phase==='running'&&m.action!=='base'))return;   // a base message while running still gets a clear error from setBase
    this.ctf??=newCtf();syncTeams(this.ctf,roster);
-   if(m.action==='base'&&(m.team==='red'||m.team==='blue')){const p=this.pos.get(a.id);if(p){this.ctf.bases[m.team]=[p.x,p.y,p.z];this.ctf.phase='setup';this.ctf.notice=m.team+' base planted'}else error='Start riding first'}
+   // Plant a base: at the position sent with the message (map tap), or else where the host is riding right now.
+   if(m.action==='base'){const p=this.pos.get(a.id),pos=m.pos==null?(p?[p.x,p.y,p.z]:null):m.pos;error=pos?setBase(this.ctf,m.team,pos):'Start riding first'}
    else if(m.action==='shuffle')error=shuffleTeams(this.ctf,roster);
    else if(m.action==='start')error=startCtf(this.ctf,roster,now)}
   if(error)this.send(ws,{type:'ctfError',message:error});else this.commit()}
