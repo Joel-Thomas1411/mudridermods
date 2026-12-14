@@ -1,4 +1,4 @@
-// Game-mode selection for multiplayer rooms: Free Roam, Race and Tag.
+// Game-mode selection for multiplayer rooms: Free Roam, Race, Time Attack, Trick Attack, Tag and Capture the Flag.
 //
 // The server owns the room's mode (server/worker.mjs). A brand-new room has mode null, and its host (the
 // lowest-numbered rider) is shown a menu to pick one. The host can reopen the menu later with "Change mode".
@@ -12,6 +12,7 @@ import { TagGame } from './tag-ui.js';
 import { RaceGame } from './race-ui.js';
 import { TimeAttackGame } from './timeattack-ui.js';
 import { CtfGame } from './ctf-ui.js';
+import { TricksGame } from './tricks-ui.js';
 import { musicPlayer, mapFromPath } from './music.js';
 
 export const MODE_INFO = Object.freeze({
@@ -19,9 +20,10 @@ export const MODE_INFO = Object.freeze({
   race: { label: 'Race', blurb: 'Everyone starts together at the gate. First across the finish line wins.' },
   timeattack: { label: 'Time Attack', blurb: 'Set your fastest run before the clock runs out. Best single run wins. Other riders show as ghosts.' },
   tag: { label: 'Tag', blurb: 'One rider is IT. Touch another rider to pass it on. Least time as IT wins.' },
-  ctf: { label: 'Capture the Flag', blurb: 'Red vs blue. Grab their flag and bring it home. Tag the carrier to stop them.' }
+  ctf: { label: 'Capture the Flag', blurb: 'Red vs blue. Grab their flag and bring it home. Tag the carrier to stop them.' },
+  tricks: { label: 'Trick Attack', blurb: 'Ride the mountain for the most trick points before the clock runs out. Restart as often as you like. Best run wins.' }
 });
-const ORDER = ['race', 'timeattack', 'freeroam', 'tag', 'ctf'];
+const ORDER = ['race', 'timeattack', 'tricks', 'freeroam', 'tag', 'ctf'];
 
 const make = (tag, css, text) => {
   const el = document.createElement(tag);
@@ -53,9 +55,11 @@ export class RoomModes {
     this.race = new RaceGame(room, hud);
     this.ta = new TimeAttackGame(room, hud);
     this.ctf = new CtfGame(room, hud);
+    this.tricks = new TricksGame(room, hud);
     this.tag.setActive(false);
     this.race.setActive(false);
     this.ta.setActive(false);
+    this.tricks.setActive(false);
 
     this.overlay = this.buildPicker();
     document.body.append(this.overlay);
@@ -67,7 +71,7 @@ export class RoomModes {
   buildPicker() {
     const overlay = make('div', 'position:fixed;inset:0;z-index:40;background:#0b0e14cc;display:flex;align-items:center;justify-content:center;padding:16px;pointer-events:auto');
     overlay.style.display = 'none';   // not the hidden attribute: an inline display would override it
-    const card = make('div', 'background:#141820;color:#fff;border:1px solid #ffffff30;border-radius:8px;padding:16px;width:min(420px,100%);font:600 13px system-ui;box-shadow:0 12px 40px #000a');
+    const card = make('div', 'background:#141820;color:#fff;border:1px solid #ffffff30;border-radius:8px;padding:16px;width:min(420px,100%);max-height:100%;overflow:auto;font:600 13px system-ui;box-shadow:0 12px 40px #000a');
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', 'Choose game mode');
     // Keep keys (Enter / Space) inside the menu so they cannot also start the ride underneath it.
@@ -116,7 +120,8 @@ export class RoomModes {
     this.race.setActive(next === 'race');
     this.ta.setActive(next === 'timeattack');
     this.ctf.setActive(next === 'ctf');
-    this.room.setGhostMode?.(next === 'timeattack');   // other riders become see-through ghosts
+    this.tricks.setActive(next === 'tricks');
+    this.room.setGhostMode?.(next === 'timeattack' || next === 'tricks');   // other riders become see-through ghosts
     const map = this.room.room?.map ?? (typeof location !== 'undefined' ? mapFromPath(location.pathname) : null);
     musicPlayer.setContext({ mode: next, map, modeActive: false });
     if (!this.isHost) this.pickerOpen = false;
@@ -136,6 +141,7 @@ export class RoomModes {
     this.race.reset();
     this.ta.reset();
     this.ctf.reset();
+    this.tricks.reset();
     this.room.setGhostMode?.(false);
     musicPlayer.setMode(null, false);
     this.render();
@@ -145,6 +151,7 @@ export class RoomModes {
     this.race.tick();
     this.ta.tick();
     this.ctf.tick();
+    this.tricks.tick();
   }
 
   render() {
@@ -181,5 +188,6 @@ export class RoomModes {
     this.race.dispose();
     this.ta.dispose();
     this.ctf.dispose();
+    this.tricks.dispose();
   }
 }
