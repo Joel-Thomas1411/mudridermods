@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { CTF, TEAMS, teamOf, teamFor, newCtf, syncTeams, pickTeam, shuffleTeams, startCtf, stepCtf, publicCtf } from './server/ctf.mjs';
+import { CTF, TEAMS, teamOf, teamFor, newCtf, syncTeams, pickTeam, shuffleTeams, startCtf, stepCtf, publicCtf, setBase } from './server/ctf.mjs';
 import { RideRoom } from './server/worker.mjs';
 import { capture } from './site/game/multiplayer-v45.js';
 
@@ -60,7 +60,7 @@ const counts = (s, rs) => ({ red: rs.filter(r => teamFor(s, r) === 'red').length
 }
 {
   // starting needs a rider on each team, judged by the picks
-  const s = newCtf(), rs = roster(2); s.bases = { red: [0, 0, 0], blue: [20, 0, 0] };
+  const s = newCtf(), rs = roster(2); s.bases = { red: [0, 0, 0], blue: [60, 0, 0] };
   s.picks = { r1: 'red', r2: 'red' };
   assert.equal(startCtf(s, rs, 1000), 'Need a rider on each team'); assert.equal(s.phase, 'setup');
   pickTeam(s, rs, 'r2', 'blue'); assert.equal(startCtf(s, rs, 1000), null); assert.equal(s.phase, 'running');
@@ -68,13 +68,14 @@ const counts = (s, rs) => ({ red: rs.filter(r => teamFor(s, r) === 'red').length
 }
 {
   // game rules follow the PICKED team, not the rider number: rider 1 (odd, normally red) picks blue
-  const s = newCtf(), rs = [R(1), R(2)]; s.bases = { red: [0, 0, 0], blue: [20, 0, 0] }; s.picks = { r1: 'blue', r2: 'red' };
+  const s = newCtf(), rs = [R(1), R(2)]; s.bases = { red: [0, 0, 0], blue: [60, 0, 0] }; s.picks = { r1: 'blue', r2: 'red' };
   startCtf(s, rs, 1000);
   const live = (x, t) => ({ x, y: 0, z: 0, t, live: true, immuneUntil: 0 });
   const players = new Map([['r1', live(0, 1000)], ['r2', live(500, 1000)]]);
   stepCtf(s, rs, players, 1000);
   assert.equal(s.carrier.red, 'r1', 'blue rider picks up the RED flag at the red base'); assert.equal(s.carrier.blue, null);
-  players.set('r1', live(20, 1400)); players.set('r2', live(500, 1400)); stepCtf(s, rs, players, 1400);
+  players.set('r1', live(30, 1200)); players.set('r2', live(500, 1200)); stepCtf(s, rs, players, 1200);   // bases are 60 m apart: ride there in steps, a single jump would trip the teleport guard
+  players.set('r1', live(60, 1400)); players.set('r2', live(500, 1400)); stepCtf(s, rs, players, 1400);
   assert.deepEqual(s.score, { red: 0, blue: 1 }); assert.equal(s.carrier.red, null);
   // and a red defender (r2, by pick) is who can tag the blue rider's flag-carry
   const t = newCtf(); t.bases = { red: [0, 0, 0], blue: [200, 0, 0] }; t.picks = { r1: 'blue', r2: 'red' }; startCtf(t, rs, 1000);
@@ -90,6 +91,57 @@ const counts = (s, rs) => ({ red: rs.filter(r => teamFor(s, r) === 'red').length
   assert.deepEqual(pub.riders, { r1: 1, r2: 2, r3: 3 }); assert.equal(pub.teamMax, CTF.TEAM_MAX); assert.equal(pub.host, 'r1');
   assert(!('picks' in pub) && !('last' in pub));
   assert.deepEqual(publicCtf(null, roster(2)).teams, { r1: 'red', r2: 'blue' });
+}
+
+{
+  // placing bases: validation, minimum distance, locking
+  assert.equal(CTF.MIN_BASE_M - 2 * CTF.GRAB_M > CTF.JUMP_M, true, 'grab zones are further apart than the teleport guard');
+  const s = newCtf();
+  assert.equal(setBase(s, 'green', [0, 0, 0]), 'Pick red or blue');
+  assert.equal(setBase(s, 'red', [10, 5, -20]), null); assert.deepEqual(s.bases.red, [10, 5, -20]); assert.equal(s.notice, 'red base planted');
+  assert.equal(setBase(s, 'blue', [60, null, -20]), null); assert.deepEqual(s.bases.blue, [60, null, -20]);   // unknown height is allowed
+  // too close is judged on the ground plane: height cannot make up the gap
+  const near = setBase(s, 'blue', [10, 500, -20 + CTF.MIN_BASE_M - 1]); assert.match(near, /Too close to the red base/); assert.deepEqual(s.bases.blue, [60, null, -20], 'a refused base changes nothing');
+  assert.equal(setBase(s, 'blue', [10, 0, -20 + CTF.MIN_BASE_M]), null, 'exactly the minimum is fine');
+  assert.match(setBase(s, 'red', [10, 0, -20 + CTF.MIN_BASE_M - 5]), /Too close to the blue base/);   // moving red next to blue
+  assert.match(setBase(newCtf(), 'red', [0, 0, 0]) ?? setBase(Object.assign(newCtf(), { bases: { red: null, blue: [0, 0, 0] } }), 'red', [0, 0, 0]), /Too close/, 'two bases on one spot');
+  // bad positions are refused with a clear message and change nothing
+  for (const bad of [undefined, null, 'x', {}, [], [1, 2], [1, 2, 3, 4], [NaN, 0, 0], [0, 0, Infinity], [0, 'a', 0], [0, undefined, 0], [100000, 0, 0], [0, 0, -100000], [0, 1e9, 0], ['1', 0, 0]]) {
+    const t = newCtf(); assert.equal(setBase(t, 'red', bad), 'That base position is not valid', JSON.stringify(bad)); assert.equal(t.bases.red, null);
+  }
+  assert.equal(setBase(newCtf(), 'red', [99999.5, -99999, 99999]), null, 'just inside the bounds');
+  // locked while a game runs
+  const run = newCtf(); run.phase = 'running'; assert.equal(setBase(run, 'red', [0, 0, 0]), 'Bases are locked during a game'); assert.equal(run.bases.red, null);
+  // planting again after a finished game goes back to setup
+  const end = newCtf(); end.phase = 'ended'; assert.equal(setBase(end, 'red', [0, 0, 0]), null); assert.equal(end.phase, 'setup');
+}
+{
+  // starting: too-close bases (e.g. saved by the old version) are refused, and the stale notice is cleared
+  const rs = roster(2), s = newCtf(); s.bases = { red: [0, 0, 0], blue: [3, 0, 0] };
+  assert.match(startCtf(s, rs, 1000), /too close/); assert.equal(s.phase, 'setup');
+  s.bases.blue = [CTF.MIN_BASE_M, 0, 0]; s.notice = 'blue base planted';
+  assert.equal(startCtf(s, rs, 1000), null); assert.equal(s.notice, null, 'the planting notice does not linger into the game');
+}
+{
+  // grab and score: horizontal radius, vertical slack, and a base with no known height
+  const rs = [R(1), R(2)], mk = bases => { const s = newCtf(); s.bases = bases; s.picks = { r1: 'blue', r2: 'red' }; startCtf(s, rs, 0); return s; };
+  const at = (x, y, z = 0) => ({ x, y, z, t: 100, live: true, immuneUntil: 0 });
+  const grabs = (bases, p) => { const s = mk(bases); stepCtf(s, rs, new Map([['r1', p], ['r2', at(900, 0, 900)]]), 100); return s.carrier.red === 'r1'; };
+  const B = { red: [0, 10, 0], blue: [200, 10, 0] };
+  assert.equal(grabs(B, at(0, 10)), true); assert.equal(grabs(B, at(CTF.GRAB_M, 10)), true); assert.equal(grabs(B, at(CTF.GRAB_M + 0.5, 10)), false);
+  assert.equal(grabs(B, at(0, 10 + CTF.GRAB_Y)), true, 'a bike a few metres above a tapped base still grabs');
+  assert.equal(grabs(B, at(0, 10 + CTF.GRAB_Y + 1)), false, 'but not from a different level');
+  assert.equal(grabs(B, at(0, 10 - CTF.GRAB_Y - 1)), false);
+  const nullY = { red: [0, null, 0], blue: [200, null, 0] };
+  assert.equal(grabs(nullY, at(0, 999)), true, 'unknown base height: any height works'); assert.equal(grabs(nullY, at(CTF.GRAB_M + 1, 0)), false, 'but still close on the ground');
+  // scoring with a null / mismatched y on the blue base
+  for (const [by, ry, ok] of [[null, 25, true], [20, 20.4, true], [20, 20 + CTF.GRAB_Y + 2, false]]) {
+    const s = mk({ red: [0, 0, 0], blue: [60, by, 0] }); const pl = new Map([['r1', at(0, 0)], ['r2', at(900, 0, 900)]]); stepCtf(s, rs, pl, 100);
+    assert.equal(s.carrier.red, 'r1'); [20, 40, 60].forEach((x, i) => { pl.set('r1', at(x, ry * x / 60)); stepCtf(s, rs, pl, 150 + 50 * i); });   // ride there gradually, climbing as we go assert.equal(s.score.blue, ok ? 1 : 0, `base y ${by}, rider y ${ry}`);
+  }
+  // old saved bases ([x, y, z] numbers, no minBase / notice fields) keep working
+  const old = { phase: 'setup', bases: { red: [0, 1, 0], blue: [200, 2, 0] }, carrier: { red: null, blue: null }, last: {}, score: { red: 0, blue: 0 }, endsAt: 0, winner: null };
+  assert.equal(startCtf(old, rs, 0), null); assert.equal(publicCtf(old, rs).minBase, CTF.MIN_BASE_M);
 }
 
 // ---------- room: team select over the socket ----------
@@ -148,6 +200,25 @@ ctf(A, { action: 'base', team: 'red' }); assert.equal(last(A, 'ctfError').messag
 clock += 100; room.webSocketMessage(A, poseAt(0)); ctf(A, { action: 'base', team: 'red' });
 clock += 100; room.webSocketMessage(A, poseAt(40)); ctf(A, { action: 'base', team: 'blue' });
 assert.deepEqual(last(B, 'ctf').state.bases, { red: [0, 0, 0], blue: [40, 0, 0] });
+
+// map placement: a position sent with the message
+ctf(A, { action: 'base', team: 'blue', pos: [300, 12.5, 0] }); assert.deepEqual(last(B, 'ctf').state.bases.blue, [300, 12.5, 0]); assert.equal(last(B, 'ctf').state.notice, 'blue base planted');
+assert.deepEqual(stored.get('ctf').bases.blue, [300, 12.5, 0], 'stored for restarts'); assert.equal(last(B, 'ctf').state.minBase, CTF.MIN_BASE_M);
+ctf(A, { action: 'base', team: 'red', pos: [10, null, 0] }); assert.deepEqual(last(B, 'ctf').state.bases.red, [10, null, 0]);
+// refused: too close (message to the host only), invalid, and not the host
+{ const errs = () => A.messages.filter(m => m.type === 'ctfError').length, n = errs(), snap = JSON.stringify(last(B, 'ctf').state.bases);
+  ctf(A, { action: 'base', team: 'blue', pos: [10 + CTF.MIN_BASE_M - 1, 0, 0] }); assert.match(last(A, 'ctfError').message, /Too close to the red base: keep the bases at least 40 m apart/);
+  ctf(A, { action: 'base', team: 'blue', pos: [1, 2] }); assert.equal(last(A, 'ctfError').message, 'That base position is not valid');
+  ctf(A, { action: 'base', team: 'blue', pos: [0, 0, 1e6] }); assert.equal(last(A, 'ctfError').message, 'That base position is not valid');
+  ctf(A, { action: 'base', team: 'purple', pos: [500, 0, 0] }); assert.equal(last(A, 'ctfError').message, 'Pick red or blue');
+  assert.equal(errs(), n + 4); assert.equal(JSON.stringify(last(B, 'ctf').state.bases), snap, 'refused bases change nothing');
+  const bn = B.messages.length; ctf(B, { action: 'base', team: 'blue', pos: [500, 0, 500] }); assert.equal(JSON.stringify(last(A, 'ctf').state.bases), snap, 'only the host plants'); assert.equal(B.messages.length, bn, 'and a non-host gets no error, as before'); }
+// the old bug: riding to the same spot twice used to allow both bases on top of each other
+clock += 100; room.webSocketMessage(A, poseAt(300)); ctf(A, { action: 'base', team: 'red' }); assert.match(last(A, 'ctfError').message, /Too close to the blue base/);
+// then back to the riding flow of before (no pos): unchanged behaviour
+clock += 100; room.webSocketMessage(A, poseAt(0)); ctf(A, { action: 'base', team: 'red' });
+clock += 100; room.webSocketMessage(A, poseAt(40)); ctf(A, { action: 'base', team: 'blue' });
+assert.deepEqual(last(B, 'ctf').state.bases, { red: [0, 0, 0], blue: [40, 0, 0] });
 ctf(A, { action: 'start' }); st = last(B, 'ctf').state; assert.equal(st.phase, 'running'); assert.equal(alarmAt, st.endsAt);
 
 // locked during the game
@@ -155,6 +226,9 @@ const frozen = JSON.stringify(teams(A)); const errs = B.messages.filter(m => m.t
 ctf(B, { action: 'team', team: teams(A).b === 'red' ? 'blue' : 'red' });
 assert.equal(last(B, 'ctfError').message, 'Teams are locked during a game'); assert.equal(B.messages.filter(m => m.type === 'ctfError').length, errs + 1);
 ctf(A, { action: 'shuffle' }); assert.equal(JSON.stringify(teams(A)), frozen);
+// the host cannot move a base mid-game either (and is told why); non-hosts are ignored as ever
+{ const bases = JSON.stringify(last(A, 'ctf').state.bases); ctf(A, { action: 'base', team: 'red', pos: [900, 0, 900] }); assert.equal(last(A, 'ctfError').message, 'Bases are locked during a game');
+  ctf(A, { action: 'base', team: 'blue' }); assert.equal(last(A, 'ctfError').message, 'Bases are locked during a game'); assert.equal(JSON.stringify(last(A, 'ctf').state.bases), bases); assert.equal(last(A, 'ctf').state.phase, 'running'); }
 // a rider joining mid-game is put on the smaller side; leavers are forgotten
 const F = join('f', 6); { const t = teams(A), others = Object.entries(t).filter(([id]) => id !== 'f').map(([, v]) => v); const small = others.filter(x => x === 'red').length <= others.filter(x => x === 'blue').length ? 'red' : 'blue'; assert.equal(t.f, small); }
 leave(F); assert(!('f' in teams(A))); assert(!('f' in stored.get('ctf').picks));
@@ -171,9 +245,9 @@ function el() {
   return { style: {}, children: [], attrs: {}, listeners: {}, _t: '',
     set textContent(v) { this._t = v; }, get textContent() { return this._t; },
     append(...c) { this.children.push(...c); }, replaceChildren(...c) { this.children = c; }, remove() { this.removed = true; },
-    setAttribute(k, v) { this.attrs[k] = v; }, addEventListener(t, f) { this.listeners[t] = f; }, blur() {}, focus() {} };
+    setAttribute(k, v) { this.attrs[k] = v; }, getBoundingClientRect() { return { left: 0, top: 0, width: 600, height: 420 }; }, addEventListener(t, f) { this.listeners[t] = f; }, blur() {}, focus() {} };
 }
-globalThis.document = { createElement: () => el(), body: el() };
+globalThis.document = { createElement: () => el(), createElementNS: () => el(), body: el() };
 const win = { l: {}, added: 0, removed: 0, addEventListener(t, f, c) { this.l[t] = f; this.added++; assert.equal(c, true, 'captured, so arrows never steer the bike'); }, removeEventListener(t) { delete this.l[t]; this.removed++; } };
 globalThis.window = win;
 const { CtfGame } = await import('./site/game/ctf-ui.js');
@@ -236,4 +310,61 @@ assert.match(ui.selSub.textContent, /RED won 3:1/);
 ui.setActive(false); assert.equal(ui.sel.style.display, 'none'); assert.equal(ui.teamOpen, false);
 ui.setActive(true); ui.update({ now: Date.now(), state: state() }); assert.equal(ui.teamOpen, true);
 ui.dispose(); assert.equal(ui.sel.removed, true); assert.equal(Object.keys(win.l).length, 0);
-console.log('Capture the Flag teams: balancing, picking, cap, shuffle, locking, scoring by picked team, room flow and selector UI tests passed.');
+
+// ---------- client: the base map ----------
+{
+  const { courseOf, fitMap, nearestOnCourse, toMap, MAP_W, MAP_H } = await import('./site/game/ctf-ui.js');
+  const N = 300, tx = Float32Array.from({ length: N }, (_, i) => i), tz = Float32Array.from({ length: N }, (_, i) => i * 0.5);
+  const track = { n: N, length: N - 1, free: false, x: tx, z: tz, surfaceAt: s => s / 10 };
+  // geometry
+  assert.equal(courseOf({ track }), track); assert.equal(courseOf({}), null); assert.equal(courseOf({ track: { ...track, free: true } }), null, 'free-roam maps have no course line');
+  assert.equal(courseOf({ track: { ...track, n: 5 } }), null); assert.equal(courseOf({ track: { ...track, x: Float32Array.from({ length: N }, () => NaN) } }), null);
+  const fit = fitMap(tx, tz, N); for (const i of [0, 150, 299]) { const [a, b] = fit.at(tx[i], tz[i]); assert(a >= 0 && a <= MAP_W && b >= 0 && b <= MAP_H); assert(Math.abs(nearestOnCourse(tx, tz, N, fit, a + 3, b - 2) - i) <= 3, "snaps to the neighbourhood"); assert.equal(nearestOnCourse(tx, tz, N, fit, a, b), i); }
+  const flat = fitMap(Float32Array.of(0, 0, 0), Float32Array.of(0, 5, 10), 3); assert(Number.isFinite(flat.k) && flat.k > 0, 'a straight vertical course still fits');
+  assert.deepEqual(toMap({ left: 10, top: 20, width: 300, height: 210 }, 160, 125), [300, 210]);   // half-size svg
+  assert.deepEqual(toMap({ left: 0, top: 0, width: 600, height: 520 }, 300, 260), [300, 210]);       // letterboxed: 50px bars top and bottom
+
+  // no course line (hall / harbor / shore, or no data): only the old Plant buttons
+  const none = new CtfGame({ id: 'me', ws: mine.ws }, el()); none.setActive(true); none.update({ now: Date.now(), state: state() });
+  assert.equal(none.mapBtn.style.display, 'none'); assert.equal(none.selMapBtn.style.display, 'none'); assert.equal(none.hostButtons.style.display, 'flex');
+  none.openMap(); assert.equal(none.mapOpen, false); none.dispose();
+
+  const u = new CtfGame({ id: 'me', ws: mine.ws, game: { track, model: { root: { position: { x: 0, z: 0 } } } } }, el());
+  u.setActive(true); u.update({ now: Date.now(), state: state({ minBase: 40 }) }); u.closeTeams();
+  assert.equal(u.mapBtn.style.display, ''); assert.equal(u.mapBtn.textContent, 'Place bases'); assert.equal(u.selMapBtn.style.display, ''); assert.equal(u.hostButtons.style.display, 'flex', 'Plant buttons stay');
+  sent.length = 0; u.openMap(); assert.equal(u.mapOpen, true); assert.equal(u.map.style.display, 'flex'); assert.match(u.map.style.cssText, /z-index:39/);
+  assert.equal(u.mapSub.textContent, 'Step 1 of 2: tap where the RED base goes');
+  const tap = (i, dx = 0, dy = 0) => { const [a, b] = u.fit.at(tx[i], tz[i]); u.svg.listeners.click({ clientX: a + dx, clientY: b + dy }); };
+  tap(100); assert.deepEqual(sent.pop(), { type: 'ctf', action: 'base', team: 'red', pos: [100, 10, 50] }, 'snaps to the course point, with its height');
+  assert.equal(u.mapNote.textContent, '', 'nothing confirmed until the server says so');
+  u.update({ now: Date.now(), state: state({ minBase: 40, bases: { red: [100, 10, 50], blue: null } }) });
+  assert.equal(u.mapNote.textContent, 'RED base placed ✓'); assert.equal(u.mapSub.textContent, 'Step 2 of 2: tap where the BLUE base goes'); assert.match(u.mapChips.children[0].textContent, /RED base ✓ set/); assert.match(u.mapChips.children[1].textContent, /BLUE base not set/);
+  tap(110); assert.equal(sent.length, 0, 'too close to red: not even sent'); assert.match(u.mapNote.textContent, /Too close to the red base: keep the bases at least 40 m apart/);
+  tap(250); assert.deepEqual(sent.pop(), { type: 'ctf', action: 'base', team: 'blue', pos: [250, 25, 125] });
+  u.error('Too close to the red base: x'); assert.equal(u.awaiting, null);
+  tap(250); sent.pop(); u.update({ now: Date.now(), state: state({ minBase: 40, bases: { red: [100, 10, 50], blue: [250, 25, 125] } }) });
+  assert.equal(u.mapSub.textContent, 'Both bases are set. Press Start CTF, or tap a flag to move it.'); assert.equal(u.pick, null); tap(20); assert.equal(sent.length, 0, 'no base selected: taps do nothing');
+  u.mapAct.children[0].onclick(); assert.deepEqual(sent.pop(), { type: 'ctf', action: 'start' });
+  u.mapChips.children[0].onclick(); assert.equal(u.mapSub.textContent, 'Tap a new spot for the RED base'); tap(30); assert.deepEqual(sent.pop().pos, [30, 3, 15], 're-tapping moves a base');
+  // keys: Escape closes, movement keys never reach the bike
+  let k = keyEvt('ArrowLeft'); win.l.keydown(k); assert(k.stopped && k.prevented); k = keyEvt('d', { tagName: 'INPUT' }); win.l.keydown(k); assert(!k.stopped, 'chat typing is left alone');
+  k = keyEvt('Escape'); win.l.keydown(k); assert(k.stopped); assert.equal(u.mapOpen, false); assert.equal(u.map.style.display, 'none'); assert.equal(Object.keys(win.l).length, 0);
+  // the selector underneath does not eat the map's keys, and comes back when the map closes
+  u.openTeams(); u.openMap(); k = keyEvt('Escape'); win.l.keydown(k); assert.equal(u.mapOpen, false); assert.equal(u.teamOpen, true, 'first Escape closes only the map');
+  // non-hosts can look but not change
+  u.closeTeams(); u.update({ now: Date.now(), state: state({ host: 'x', minBase: 40, bases: { red: [100, 10, 50], blue: [250, 25, 125] } }) });
+  assert.equal(u.mapBtn.textContent, 'Base map'); u.openMap(); assert.match(u.mapSub.textContent, /^The host is placing the bases/);
+  tap(60); assert.equal(sent.length, 0); assert.equal(u.mapChips.children[0].onclick, undefined, 'chips are plain labels'); assert.equal(u.mapAct.children.length, 1); assert.equal(u.selMapBtn.style.display, 'none');
+  // the game starting closes the map
+  u.update({ now: Date.now(), state: state({ host: 'x', phase: 'running', endsAt: Date.now() + 60000 }) }); assert.equal(u.mapOpen, false); assert.equal(u.map.style.display, 'none'); assert.equal(Object.keys(win.l).length, 0);
+  u.dispose(); assert.equal(u.map.removed, true);
+}
+// a room that saved its state before this change still loads, plays and publishes
+{
+  const oldCtf = { phase: 'setup', bases: { red: [0, 1, 0], blue: [200, 2, 0] }, carrier: { red: null, blue: null }, last: {}, score: { red: 0, blue: 0 }, endsAt: 0, winner: null, notice: 'blue base planted' };
+  const kv = new Map([['mode', 'ctf'], ['ctf', oldCtf]]); let boot;
+  const r2 = new RideRoom({ getWebSockets: () => [], storage: { get: async k => kv.get(k), put: async () => {}, delete: async () => {}, setAlarm: async () => {}, deleteAlarm: async () => {} }, blockConcurrencyWhile: f => { boot = f(); } }); await boot;
+  assert.equal(r2.mode, 'ctf'); assert.deepEqual(r2.ctf.bases.blue, [200, 2, 0]);
+  assert.equal(publicCtf(r2.ctf, [R(1), R(2)]).minBase, CTF.MIN_BASE_M); assert.equal(startCtf(r2.ctf, [R(1), R(2)], 0), null); assert.equal(r2.ctf.notice, null);
+}
+console.log('Capture the Flag teams: balancing, picking, cap, shuffle, locking, scoring by picked team, room flow, selector UI, base placement (server + map UI) and old saved states tests passed.');
