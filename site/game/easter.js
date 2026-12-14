@@ -1,18 +1,13 @@
 // Hidden scooter: tap the "Garage" title five times, enter the friends' code.
-// The scooter replaces the City bike's model on this device.
+// The scooter replaces the Share Bike (id "city"). Other riders see it in multiplayer.
 (() => {
-  const KEY = 'mr-egg-code', realFetch = window.fetch.bind(window);
+  const KEY = 'mr-egg-code';
   const read = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-  const get = code => realFetch('/private/mobility.glb', { headers: { 'X-Bike-Code': code }, cache: 'no-store' });
-  window.fetch = async (input, init) => {
-    const url = typeof input === 'string' ? input : input.url || String(input);
-    const code = read();
-    if (code && /\/models\/bike_city(\.[0-9a-f]+)?\.glb/.test(url)) {
-      const res = await get(code).catch(() => null);
-      if (res && res.ok) return res;
-    }
-    return realFetch(input, init);
-  };
+  const get = code => fetch('/private/mobility.glb', { headers: { 'X-Bike-Code': code }, cache: 'no-store' });
+  // The game reads this to show the scooter on the Share Bike.
+  window.mrScooter = !!read();
+  // If the code has since been changed, forget the old one.
+  if (read()) get(read()).then(res => { if (res.status === 404) { localStorage.removeItem(KEY); window.mrScooter = false; location.reload(); } }).catch(() => {});
   async function ask() {
     const code = prompt(read() ? 'Secret code (leave empty to switch the scooter off)' : 'Secret code');
     if (code === null) return;
