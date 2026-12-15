@@ -39,7 +39,7 @@
 
   // Boost scooter top speed and acceleration when unlocked
   if (read()) {
-    const BOOST = 2.5;
+    const BOOST = 5;
     const seen = new WeakMap();
     Object.defineProperty(Object.prototype, 'halfWheelbase', {
       configurable: true,
