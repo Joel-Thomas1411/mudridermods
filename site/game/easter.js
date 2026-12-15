@@ -37,16 +37,24 @@
   window.addEventListener('hashchange', fromHash);
   fromHash();
 
+  // Boost scooter top speed and acceleration when unlocked
   if (read()) {
-    const SPEED_PROP = 'REPLACE_WITH_SPEED_PROP';
-    const SPEED_MULTIPLIER = 2.5;
-    const vals = new WeakMap();
-    Object.defineProperty(Object.prototype, SPEED_PROP, {
+    const BOOST = 2.5;
+    const seen = new WeakMap();
+    Object.defineProperty(Object.prototype, 'halfWheelbase', {
       configurable: true,
-      get() { return vals.get(this); },
+      get() { return seen.get(this); },
       set(v) {
-        const isCity = this && (this.id === 'city' || this.bike === 'city');
-        vals.set(this, typeof v === 'number' && isCity ? v * SPEED_MULTIPLIER : v);
+        seen.set(this, v);
+        if (v === 0.66 && this.wheelR === 0.345) {
+          queueMicrotask(() => {
+            for (const [k, val] of Object.entries(this)) {
+              if (typeof val === 'number' && !['wheelR', 'halfWheelbase', 'headAngle'].includes(k)) {
+                this[k] = k === 'mass' ? val * 0.7 : val * BOOST;
+              }
+            }
+          });
+        }
       }
     });
   }
