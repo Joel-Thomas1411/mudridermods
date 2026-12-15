@@ -38,20 +38,19 @@
   fromHash();
 
     // Boost scooter top speed safely
+    // Boost scooter pedal speed cap and power directly
   if (read()) {
-    const cache = new WeakMap();
-    Object.defineProperty(Object.prototype, 'halfWheelbase', {
-      configurable: true,
-      get() { return cache.get(this); },
-      set(v) {
-        cache.set(this, v);
-        if (v === 0.66 && this.wheelR === 0.345) {
-          queueMicrotask(() => {
-            if (typeof this.top === 'number') this.top *= 3;
-            if (typeof this.pedal === 'number') this.pedal *= 3;
-          });
+    const BOOST = 5;
+    for (const key of ['pedalTop', 'pedalK']) {
+      const vals = new WeakMap();
+      Object.defineProperty(Object.prototype, key, {
+        configurable: true,
+        get() { return vals.get(this); },
+        set(v) {
+          vals.set(this, typeof v === 'number' ? v * BOOST : v);
         }
-      }
-    });
+      });
+    }
   }
 })();
+
