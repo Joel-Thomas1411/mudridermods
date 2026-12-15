@@ -37,8 +37,7 @@
   window.addEventListener('hashchange', fromHash);
   fromHash();
 
-  // Boost scooter top speed and acceleration when unlocked
-  if (read()) {
+  // Boost scooter top speed and acceleration   if (read()) {
     const BOOST = 5;
     const seen = new WeakMap();
     Object.defineProperty(Object.prototype, 'halfWheelbase', {
@@ -58,4 +57,5 @@
       }
     });
   }
+
 })();
