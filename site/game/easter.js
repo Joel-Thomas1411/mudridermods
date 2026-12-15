@@ -37,20 +37,24 @@
   window.addEventListener('hashchange', fromHash);
   fromHash();
 
-    // Boost scooter top speed safely
-    // Boost scooter pedal speed cap and power directly
+   // Give the scooter downhill suspension & big tyre absorption so it lands jumps cleanly
   if (read()) {
-    const BOOST = 5;
-    for (const key of ['pedalTop', 'pedalK']) {
-      const vals = new WeakMap();
-      Object.defineProperty(Object.prototype, key, {
-        configurable: true,
-        get() { return vals.get(this); },
-        set(v) {
-          vals.set(this, typeof v === 'number' ? v * BOOST : v);
+    const cache = new WeakMap();
+    Object.defineProperty(Object.prototype, 'halfWheelbase', {
+      configurable: true,
+      get() { return cache.get(this); },
+      set(v) {
+        cache.set(this, v);
+        if (v === 0.66 && this.wheelR === 0.345) {
+          queueMicrotask(() => {
+            this.travel = [220, 220];
+            this.tyre = 0.85;
+            this.tread = 0.85;
+            this.mass = 15;
+          });
         }
-      });
-    }
+      }
+    });
   }
 })();
 
