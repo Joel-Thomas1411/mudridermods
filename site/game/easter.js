@@ -57,28 +57,4 @@
     });
   }
 
-  // Apply to ALL bikes: make W immediately stop backward rolling instead of locking out
-  let wHeld = false, braking = false;
-  window.addEventListener('keydown', e => { if (e.code === 'KeyW') wHeld = true; }, true);
-  window.addEventListener('keyup', e => {
-    if (e.code === 'KeyW') {
-      wHeld = false;
-      if (braking) {
-        braking = false;
-        window.dispatchEvent(new KeyboardEvent('keyup', { key: 's', code: 'KeyS', keyCode: 83, bubbles: true }));
-      }
-    }
-  }, true);
-  setInterval(() => {
-    const rollingBack = /-\s*[1-9]\d*\s*km\/h/.test(document.body.innerText);
-    if (wHeld && rollingBack && !braking) {
-      braking = true;
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 's', code: 'KeyS', keyCode: 83, bubbles: true }));
-    } else if ((!wHeld || !rollingBack) && braking) {
-      braking = false;
-      window.dispatchEvent(new KeyboardEvent('keyup', { key: 's', code: 'KeyS', keyCode: 83, bubbles: true }));
-    }
-  }, 40);
-
 })();
-
