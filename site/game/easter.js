@@ -37,25 +37,12 @@
   window.addEventListener('hashchange', fromHash);
   fromHash();
 
-  // Boost scooter top speed and acceleration   if (read()) {
-    const BOOST = 5;
-    const seen = new WeakMap();
+  // Boost scooter top speed and acceleration     // Boost scooter top speed and acceleration
+  if (read()) {
+    const mult = 5, cache = new WeakMap();
     Object.defineProperty(Object.prototype, 'halfWheelbase', {
-      configurable: true,
-      get() { return seen.get(this); },
-      set(v) {
-        seen.set(this, v);
-        if (v === 0.66 && this.wheelR === 0.345) {
-          queueMicrotask(() => {
-            for (const [k, val] of Object.entries(this)) {
-              if (typeof val === 'number' && !['wheelR', 'halfWheelbase', 'headAngle'].includes(k)) {
-                this[k] = k === 'mass' ? val * 0.7 : val * BOOST;
-              }
-            }
-          });
-        }
-      }
+      configurable: true, get() { return cache.get(this); },
+      set(v) { cache.set(this, v); if (v === 0.66 && this.wheelR === 0.345) queueMicrotask(() => Object.keys(this).forEach(k => { if (typeof this[k] === 'number' && !['wheelR','halfWheelbase','headAngle'].includes(k)) this[k] *= k === 'mass' ? 0.7 : mult; })); }
     });
   }
-
 })();
