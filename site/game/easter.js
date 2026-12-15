@@ -37,15 +37,21 @@
   window.addEventListener('hashchange', fromHash);
   fromHash();
 
-  // Boost scooter top speed and acceleration     // Boost scooter top speed and acceleration
-    // Boost scooter top speed and acceleration
+    // Boost scooter top speed safely
   if (read()) {
-    const mult = 20, cache = new WeakMap();
+    const cache = new WeakMap();
     Object.defineProperty(Object.prototype, 'halfWheelbase', {
-      configurable: true, get() { return cache.get(this); },
-      set(v) { cache.set(this, v); if (v === 0.66 && this.wheelR === 0.345) queueMicrotask(() => Object.keys(this).forEach(k => { if (typeof this[k] === 'number' && !['wheelR','halfWheelbase','headAngle'].includes(k)) this[k] *= k === 'mass' ? 0.4 : mult; })); }
+      configurable: true,
+      get() { return cache.get(this); },
+      set(v) {
+        cache.set(this, v);
+        if (v === 0.66 && this.wheelR === 0.345) {
+          queueMicrotask(() => {
+            if (typeof this.top === 'number') this.top *= 3;
+            if (typeof this.pedal === 'number') this.pedal *= 3;
+          });
+        }
+      }
     });
   }
-})();
-
 })();
