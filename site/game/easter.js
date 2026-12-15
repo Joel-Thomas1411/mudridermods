@@ -36,4 +36,18 @@
   const fromHash = () => { if (location.hash === '#scooter') { history.replaceState(null, '', location.pathname); ask(); } };
   window.addEventListener('hashchange', fromHash);
   fromHash();
+
+  if (read()) {
+    const SPEED_PROP = 'REPLACE_WITH_SPEED_PROP';
+    const SPEED_MULTIPLIER = 2.5;
+    const vals = new WeakMap();
+    Object.defineProperty(Object.prototype, SPEED_PROP, {
+      configurable: true,
+      get() { return vals.get(this); },
+      set(v) {
+        const isCity = this && (this.id === 'city' || this.bike === 'city');
+        vals.set(this, typeof v === 'number' && isCity ? v * SPEED_MULTIPLIER : v);
+      }
+    });
+  }
 })();
