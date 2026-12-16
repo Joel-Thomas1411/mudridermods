@@ -17,13 +17,20 @@ import { musicPlayer, mapFromPath } from './music.js';
 
 export const MODE_INFO = Object.freeze({
   freeroam: { label: 'Free Roam', blurb: 'Ride the map together. No rules, no scores.' },
+  night: { label: 'Night Ride', blurb: 'Lights out. It is dark for everyone, so all you have is your headlamp. Ride the map together. The host can switch on collisions.' },
   race: { label: 'Race', blurb: 'Everyone starts together at the gate. First across the finish line wins.' },
   timeattack: { label: 'Time Attack', blurb: 'Set your fastest run before the clock runs out. Best single run wins. Other riders show as ghosts.' },
   tag: { label: 'Tag', blurb: 'One rider is IT. Touch another rider to pass it on. Least time as IT wins.' },
   ctf: { label: 'Capture the Flag', blurb: 'Red vs blue. Grab their flag and bring it home. Tag the carrier to stop them.' },
   tricks: { label: 'Trick Attack', blurb: 'Ride the mountain for the most trick points before the clock runs out. Restart as often as you like. Best run wins.' }
 });
-const ORDER = ['race', 'timeattack', 'tricks', 'freeroam', 'tag', 'ctf'];
+const ORDER = ['race', 'timeattack', 'tricks', 'freeroam', 'night', 'tag', 'ctf'];
+
+// Night Ride reuses the game's own night weather (dark sky, thick fog, headlamp). It is forced on without being saved,
+// so each rider's own weather setting comes back when the mode ends.
+const WEATHER_EVENT = 'mr:weather', WEATHER_KEY = 'mudrider-weather';
+const sendWeather = w => { try { window.dispatchEvent(new CustomEvent(WEATHER_EVENT, { detail: w })); } catch {} };
+const savedWeather = () => { try { return localStorage.getItem(WEATHER_KEY) || 'random'; } catch { return 'random'; } };
 
 const make = (tag, css, text) => {
   const el = document.createElement(tag);
@@ -41,6 +48,8 @@ export class RoomModes {
     this.pickerOpen = false;   // host reopened the menu with "Change mode"
     this.notice = '';
     this.noticeUntil = 0;
+    this.night = false;        // Night Ride is forcing the weather
+    this.nightPing = 0;
 
     // --- mode row, inside the existing room panel (built first so it sits above the Tag/Race rows) ---
     this.row = make('div', 'margin-top:7px;border-top:1px solid #ffffff22;padding-top:7px;font:600 12px system-ui;display:flex;gap:6px;align-items:center;justify-content:space-between;display:none');
@@ -48,7 +57,17 @@ export class RoomModes {
     this.changeButton = make('button', 'background:#303744;color:#fff;border:1px solid #ffffff22;border-radius:4px;padding:5px 8px;font:inherit;cursor:pointer;white-space:nowrap', 'Change mode');
     this.changeButton.type = 'button';
     this.changeButton.onclick = () => { this.changeButton.blur(); this.pickerOpen = true; this.render(); };
-    this.row.append(this.label, this.changeButton);
+    // Night Ride only: the host can switch rider-to-rider collisions on or off.
+    this.collisions = false;
+    this.collideButton = make('button', 'background:#303744;color:#fff;border:1px solid #ffffff22;border-radius:4px;padding:5px 8px;font:inherit;cursor:pointer;white-space:nowrap;display:none', 'Collisions: off');
+    this.collideButton.type = 'button';
+    this.collideButton.onclick = () => {
+      this.collideButton.blur();
+      const ws = this.room.ws;
+      if (ws?.readyState !== 1) { this.setNotice('Not connected'); this.render(); return; }
+      ws.send(JSON.stringify({ type: 'mode', mode: 'night', collisions: !this.collisions }));
+    };
+    this.row.append(this.label, this.collideButton, this.changeButton);
     hud.append(this.row);
 
     this.tag = new TagGame(room, hud);
@@ -123,9 +142,19 @@ export class RoomModes {
     this.tricks.setActive(next === 'tricks');
     this.room.setGhostMode?.(next === 'timeattack' || next === 'tricks');   // other riders become see-through ghosts
     const map = this.room.room?.map ?? (typeof location !== 'undefined' ? mapFromPath(location.pathname) : null);
-    musicPlayer.setContext({ mode: next, map, modeActive: false });
+    this.setNight(next === 'night');
+    this.collisions = next === 'night' && m.collisions === true;
+    this.room.setCollisions?.(this.collisions);
+    musicPlayer.setContext({ mode: next === 'night' ? 'freeroam' : next, map, modeActive: false });
     if (!this.isHost) this.pickerOpen = false;
     this.render();
+  }
+
+  setNight(on) {
+    if (on === this.night) return;
+    this.night = on;
+    this.nightPing = 0;
+    sendWeather(on ? 'night' : savedWeather());
   }
 
   error(message) {
@@ -143,11 +172,16 @@ export class RoomModes {
     this.ctf.reset();
     this.tricks.reset();
     this.room.setGhostMode?.(false);
+    this.setNight(false);
+    this.collisions = false;
+    this.room.setCollisions?.(false);
     musicPlayer.setMode(null, false);
     this.render();
   }
 
   tick() {
+    // A new course or a settings change can undo the weather, so say it again now and then. Same weather is a no-op.
+    if (this.night && Date.now() - this.nightPing > 2000) { this.nightPing = Date.now(); sendWeather('night'); }
     this.race.tick();
     this.ta.tick();
     this.ctf.tick();
@@ -165,6 +199,9 @@ export class RoomModes {
     if (this.mode === null && !this.isHost) this.label.textContent = 'Mode: Free Roam (the host is choosing a mode)' + notice;
     else this.label.textContent = 'Mode: ' + current + notice;
     this.changeButton.style.display = this.isHost ? '' : 'none';
+    this.collideButton.style.display = this.mode === 'night' && this.isHost ? '' : 'none';
+    this.collideButton.textContent = 'Collisions: ' + (this.collisions ? 'on' : 'off');
+    if (this.mode === 'night' && !this.isHost) this.label.textContent += this.collisions ? ' (collisions on)' : '';
 
     // New room (nothing chosen yet): the host must pick. Otherwise only when they asked to change it.
     const open = this.isHost && (this.mode === null || this.pickerOpen);
@@ -181,6 +218,7 @@ export class RoomModes {
   dispose() {
     if (this.dead) return;
     this.dead = true;
+    this.setNight(false);
     musicPlayer.setMode(null, false);
     this.overlay.remove();
     this.row.remove();
