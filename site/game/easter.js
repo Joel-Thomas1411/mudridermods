@@ -47,7 +47,7 @@
         cache.set(this, v);
         if (v === 0.66 && this.wheelR === 0.345) {
           queueMicrotask(() => {
-            this.travel = [2200, 2200];
+            this.travel = [220, 220];
             this.tyre = 0.85;
             this.tread = 0.85;
             this.mass = 15;
