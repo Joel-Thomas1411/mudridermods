@@ -17,13 +17,14 @@ import { musicPlayer, mapFromPath } from './music.js';
 
 export const MODE_INFO = Object.freeze({
   freeroam: { label: 'Free Roam', blurb: 'Ride the map together. No rules, no scores.' },
-  night: { label: 'Night Ride', blurb: 'Lights out. It is dark for everyone, so all you have is your headlamp. Ride the map together. The host can switch on collisions.' },
+  night: { label: 'Night Ride', blurb: 'Lights out. Pitch black for everyone, so all you can see is what your headlamp hits. Ride the map together. The host can switch on collisions.' },
   race: { label: 'Race', blurb: 'Everyone starts together at the gate. First across the finish line wins.' },
   timeattack: { label: 'Time Attack', blurb: 'Set your fastest run before the clock runs out. Best single run wins. Other riders show as ghosts.' },
   tag: { label: 'Tag', blurb: 'One rider is IT. Touch another rider to pass it on. Least time as IT wins.' },
   ctf: { label: 'Capture the Flag', blurb: 'Red vs blue. Grab their flag and bring it home. Tag the carrier to stop them.' },
   tricks: { label: 'Trick Attack', blurb: 'Ride the mountain for the most trick points before the clock runs out. Restart as often as you like. Best run wins.' }
 });
+export const MAP_LABELS = Object.freeze({ ground: 'Ground', hall: 'Indoor Hall', harbor: 'Harbor', shore: 'Shore', city: 'City', skills: 'Skills Park', rampage: 'Rampage', valparaiso: 'Valparaiso', snow: 'Snow', natural: 'Natural Selection', dream: 'Dream Track', aline: 'A-Line' });
 const ORDER = ['race', 'timeattack', 'tricks', 'freeroam', 'night', 'tag', 'ctf'];
 
 // Night Ride reuses the game's own night weather (dark sky, thick fog, headlamp). It is forced on without being saved,
@@ -69,6 +70,30 @@ export class RoomModes {
     };
     this.row.append(this.label, this.collideButton, this.changeButton);
     hud.append(this.row);
+
+    // Private rooms: the host can move the whole room to another map.
+    this.mapSelect = make('select', 'width:100%;margin-top:6px;background:#303744;color:#fff;border:1px solid #ffffff22;border-radius:4px;padding:6px;font:600 12px system-ui;cursor:pointer;display:none');
+    this.mapSelect.setAttribute('aria-label', 'Change map for everyone');
+    const prompt = make('option', '', 'Change map…');
+    prompt.value = '';
+    this.mapSelect.append(prompt);
+    for (const [key, label] of Object.entries(MAP_LABELS)) {
+      const o = make('option', '', label);
+      o.value = key;
+      this.mapSelect.append(o);
+    }
+    this.mapSelect.onchange = () => {
+      const map = this.mapSelect.value;
+      this.mapSelect.value = '';
+      this.mapSelect.blur();
+      const ws = this.room.ws;
+      if (!map || map === this.room.room?.map) return;
+      if (ws?.readyState !== 1) { this.setNotice('Not connected'); this.render(); return; }
+      ws.send(JSON.stringify({ type: 'map', map }));
+    };
+    // Arrow keys and Enter must not also drive the bike.
+    this.mapSelect.addEventListener?.('keydown', e => e.stopPropagation());
+    hud.append(this.mapSelect);
 
     this.tag = new TagGame(room, hud);
     this.race = new RaceGame(room, hud);
@@ -155,6 +180,7 @@ export class RoomModes {
     this.night = on;
     this.nightPing = 0;
     sendWeather(on ? 'night' : savedWeather());
+    this.room.setBlackout?.(on);
   }
 
   error(message) {
@@ -181,7 +207,7 @@ export class RoomModes {
 
   tick() {
     // A new course or a settings change can undo the weather, so say it again now and then. Same weather is a no-op.
-    if (this.night && Date.now() - this.nightPing > 2000) { this.nightPing = Date.now(); sendWeather('night'); }
+    if (this.night && Date.now() - this.nightPing > 2000) { this.nightPing = Date.now(); sendWeather('night'); this.room.setBlackout?.(true); }
     this.race.tick();
     this.ta.tick();
     this.ctf.tick();
@@ -200,6 +226,7 @@ export class RoomModes {
     else this.label.textContent = 'Mode: ' + current + notice;
     this.changeButton.style.display = this.isHost ? '' : 'none';
     this.collideButton.style.display = this.mode === 'night' && this.isHost ? '' : 'none';
+    this.mapSelect.style.display = this.isHost && /^[0-9]{8}$/.test(this.room.room?.room ?? '') ? '' : 'none';
     this.collideButton.textContent = 'Collisions: ' + (this.collisions ? 'on' : 'off');
     if (this.mode === 'night' && !this.isHost) this.label.textContent += this.collisions ? ' (collisions on)' : '';
 
@@ -222,6 +249,7 @@ export class RoomModes {
     musicPlayer.setMode(null, false);
     this.overlay.remove();
     this.row.remove();
+    this.mapSelect.remove();
     this.tag.dispose();
     this.race.dispose();
     this.ta.dispose();
