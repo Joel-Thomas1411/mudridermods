@@ -50,7 +50,7 @@
             this.travel = [220, 220];
             this.tyre = 0.85;
             this.tread = 0.85;
-            this.mass = 15;
+            this.mass = 0;
           });
         }
       }
