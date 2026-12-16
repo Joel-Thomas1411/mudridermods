@@ -152,7 +152,7 @@ const state = (over = {}) => ({ phase: 'running', minutes: 3, startedAt: Date.no
 {
   const r = clientRoom('me'); const modes = new RoomModes(r, el());
   modes.setMode({ mode: null, host: 'me', now: Date.now() });
-  assert.equal(Object.keys(modes.buttons).length, 6); assert(modes.buttons.tricks);
+  assert.equal(Object.keys(modes.buttons).length, 7); assert(modes.buttons.tricks);
   modes.buttons.tricks.onclick(); assert.deepEqual(r.sent.at(-1), { type: 'mode', mode: 'tricks' });
   modes.setMode({ mode: 'tricks', host: 'me', now: Date.now() });
   assert.equal(modes.tricks.active, true); assert.equal(modes.ta.active, false); assert.equal(modes.race.active, false); assert.equal(modes.ctf.active, false); assert.equal(r.ghost.at(-1), true);
