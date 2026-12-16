@@ -1,18 +1,7 @@
-MUDRIDER V45 — MULTIPLAYER BETA
-===============================
+MUDRIDER V45 - Multiplayer with modes
+=======================================
 This project contains the full V40 game plus a Multiplayer home-menu tab and a
 Cloudflare Worker with a SQLite Durable Object WebSocket room relay.
-
-DEPLOY (Windows / macOS / Linux)
-1. Extract this ZIP into a folder. Install a current Node.js LTS if needed:
-   https://nodejs.org/
-2. Open a terminal in the extracted folder (where wrangler.jsonc is).
-3. Run: npx wrangler@latest login
-4. Run: npx wrangler@latest deploy
-5. Open the workers.dev URL printed by Wrangler. The first deploy can ask you
-   to register a workers.dev subdomain in your Cloudflare account.
-   Cloudflare setup guide: https://developers.cloudflare.com/workers/get-started/guide/
-   Review account limits and any costs before enabling a paid plan.
 
 This is a Workers project, not a Pages direct-upload ZIP. Do not drag the whole
 project into Pages: Pages alone does not run the Durable Object room server.
@@ -24,6 +13,7 @@ PLAY
 - Friends open the SAME deployed site and enter the eight-digit room code (spaces optional); the map is selected automatically.
 - Each player presses the existing START button to begin riding.
 - The bottom-left room status shows the connected rider count, Leave button and typed chat. Press T to open chat, Enter to send (releasing typing focus), and Escape to close chat. Click a rider name to mute that rider.
+- Choose a mode in the popup and begin riding
 - Click Wide Camera in the multiplayer HUD or Wide multiplayer camera in Settings. Press X to cycle as before. The room HUD shows V45. Cyan outlines show remote riders through terrain; toggle Outlines off/on in the room panel.
 - Movement is sent up to 20 times per second and rendered with a 100–220 ms interpolation buffer. This smooths jitter but adds a small display delay.
 - Public rooms are separated by map. Private rooms are separated by map and
@@ -37,6 +27,7 @@ PLAY
 TESTING
 - node test.mjs checks room code parsing, routing, pose validation and the relay
   with mocked sockets. ES-module parse/link and asset checksum checks passed.
+- Use other testing 
 - Live Cloudflare deployment, two-browser visual sync, latency and performance
   have NOT been tested. The free tier has usage limits; busy rooms may hit them.
 - Check /api/multiplayer/health on the deployed site; it should return JSON with
