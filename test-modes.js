@@ -91,7 +91,7 @@ const room = new RideRoom({
 });
 const send = (ws, m) => room.webSocketMessage(ws, JSON.stringify(m));
 
-assert.deepEqual(MODES, ['freeroam', 'race', 'timeattack', 'tag', 'ctf', 'tricks']);
+assert.deepEqual(MODES, ['freeroam', 'night', 'race', 'timeattack', 'tag', 'ctf', 'tricks']);
 assert(validMode('race') && !validMode('battle') && !validMode(null));
 
 // first rider into a new room: mode is unset and they are the host
@@ -274,6 +274,26 @@ function clientRoom(id) {
   assert.equal(modes.race.banner.hidden, false); assert.match(modes.race.line2.textContent, /Winner: Rider 2 \(0:11\.00\)/);
   assert.equal(modes.race.board.children.length, 2);
   modes.dispose(); o.dispose(); spm.dispose();
+}
+
+// Night Ride: forces the night weather without saving it, repeats it now and then, and puts the rider's own weather back after
+{
+  const seen = []; globalThis.window = { dispatchEvent: e => { if (e.type === 'mr:weather') seen.push(e.detail); } };
+  globalThis.localStorage = { getItem: k => (k === 'mudrider-weather' ? 'fog' : null), setItem() { throw new Error('night must not overwrite the saved weather'); } };
+  const nr = clientRoom('n'); const nm = new RoomModes(nr, el());
+  nm.setMode({ mode: 'night', host: 'n', now: 0 }); assert.deepEqual(seen, ['night']); assert.match(nm.label.textContent, /Night Ride/);
+  nm.setMode({ mode: 'night', host: 'n', now: 1 }); assert.deepEqual(seen, ['night']);      // same mode again: nothing new
+  nm.nightPing = Date.now() - 3000; nm.tick(); assert.deepEqual(seen, ['night', 'night']);   // periodic re-assert
+  nm.setMode({ mode: 'freeroam', host: 'n', now: 2 }); assert.deepEqual(seen.at(-1), 'fog'); // their own weather returns
+  const n0 = seen.length; nm.tick(); assert.equal(seen.length, n0);
+  nm.setMode({ mode: 'night', host: 'n', now: 3 }); nm.reset(); assert.equal(seen.at(-1), 'fog');   // connection lost
+  // collisions switch: only Night Ride can have it, the host gets the button, and the room is told
+  const calls = []; nr.setCollisions = on => calls.push(on);
+  nm.setMode({ mode: 'night', host: 'n', collisions: true, now: 4 }); assert.equal(nm.collisions, true); assert.equal(calls.at(-1), true);
+  assert.equal(nm.collideButton.style.display, ''); assert.equal(nm.collideButton.textContent, 'Collisions: on');
+  nr.ws.send = s => nr.sent.push(JSON.parse(s)); nm.collideButton.onclick(); assert.deepEqual(nr.sent.at(-1), { type: 'mode', mode: 'night', collisions: false });
+  nm.setMode({ mode: 'freeroam', host: 'n', collisions: true, now: 5 }); assert.equal(nm.collisions, false); assert.equal(calls.at(-1), false); assert.equal(nm.collideButton.style.display, 'none');
+  nm.dispose();
 }
 
 console.log('Race rules, room modes, host controls, race flow, free roam relay and client mode/race logic tests passed.');
