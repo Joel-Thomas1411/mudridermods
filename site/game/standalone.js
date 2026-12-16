@@ -38,6 +38,16 @@
       case 'rest/v1/rpc/get_my_game_progress':
         return json({ items: await garageCatalogue(), balance: 0, unlocked: [], daily_cap: 0, earned_today: 0 });
       case 'rest/v1/rpc/get_game_time_leaderboard':
+      case 'rest/v1/rpc/get_game_score_leaderboard': {
+        const args = JSON.parse(init?.body ?? '{}');
+        const query = new URLSearchParams({
+          mode: route.includes('_time_') ? 'time' : 'score',
+          track: args.p_track_key ?? '', period: args.p_period ?? 'all', limit: args.p_limit ?? 50,
+        });
+        return nativeFetch(`/api/leaderboard?${query}`, { signal: init?.signal });
+      }
+      case 'rest/v1/rpc/get_game_my_rank':
+      case 'rest/v1/rpc/get_game_run_today_rank':
         return json([]);
       default:
         return json({
