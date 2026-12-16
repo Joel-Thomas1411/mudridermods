@@ -44,7 +44,7 @@ async function save(request, url, db) {
   let run;
   try { run = JSON.parse(text); } catch { return fail('Bad request'); }
   const name = typeof run?.name === 'string' ? run.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim() : '';
-  if (!name || name.length > 12) return fail('Names are 1 to 12 characters');
+  if (!name || name.length > 20) return fail('Names are 1 to 12 characters');
   if (typeof run.playerId !== 'string' || !/^[0-9a-f-]{36}$/.test(run.playerId) || !TRACKS.has(run.track)
     || !whole(run.timeMs, 1000, 3600e3) || !whole(run.score, 0, 1e7) || !whole(run.crashes, 0, 1e4)) return fail('That run is not valid');
   const recent = await db.prepare('SELECT 1 FROM runs WHERE player_id = ?1 AND created_at > unixepoch() - 3 LIMIT 1').bind(run.playerId).first();
