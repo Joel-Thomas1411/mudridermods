@@ -4,7 +4,7 @@
   "compatibility_date": "2026-01-01",
   "assets": {"directory": "./site", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/multiplayer/*", "/private/*"]},
   "durable_objects": {"bindings": [{"name": "ROOMS", "class_name": "RideRoom"}]},
-  "migrations": [{"tag": "v1", "new_sqlite_classes": ["RideRoom"]}]
+  "migrations": [{"tag": "v1", "new_sqlite_classes": ["RideRoom"]}],
   "d1_databases": [
   { "binding": "DB", "database_name": "mudrider-leaderboard", "database_id": "f7d0708b-9a30-4e37-a297-56b5d6df31b7" }
 ]
