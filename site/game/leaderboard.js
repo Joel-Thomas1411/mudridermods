@@ -33,7 +33,7 @@
     open?.skip();
     const shade = make('div', 'position:fixed;inset:0;z-index:2147483000;background:#000a;display:flex;align-items:flex-start;justify-content:center;padding:8vh 12px');
     const box = make('div', 'width:min(320px,100%);background:#171b24;color:#fff;border:2px solid #ffc83d;border-radius:8px;padding:16px;font:600 14px system-ui;text-align:center');
-    const input = make('input', 'box-sizing:border-box;width:100%;margin:10px 0;padding:10px;font:700 20px system-ui;text-align:center;border-radius:6px;border:0');
+    const input = make('input', 'box-sizing:border-box;width:100%;margin:10px 0;padding:10px;font:700 20px system-ui;text-align:center;border-radius:6px;border:0;background:#fff;color:#111;caret-color:#111');
     input.maxLength = 12;
     input.placeholder = 'Your name';
     input.value = stored('mr-player-name') ?? '';
