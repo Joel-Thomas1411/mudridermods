@@ -213,7 +213,7 @@ globalThis.document = { createElement: () => el(), body: el() };
 const { RoomModes, MODE_INFO } = await import('./site/game/modes-ui.js');
 const { TimeAttackGame, clock: fmtClock } = await import('./site/game/timeattack-ui.js');
 assert.equal(fmtClock(0), '0:00'); assert.equal(fmtClock(299001), '5:00'); assert.equal(fmtClock(61000), '1:01'); assert.equal(fmtClock(-5), '0:00');
-assert(MODE_INFO.timeattack && Object.keys(MODE_INFO).length === 6);
+assert(MODE_INFO.timeattack && Object.keys(MODE_INFO).length === 7);
 
 function clientRoom(id) {
   const game = { phase: 'idle', raceTime: 0, input: {}, start() {} };
@@ -224,7 +224,7 @@ const state = (over = {}) => ({ phase: 'running', minutes: 5, startedAt: Date.no
 {
   const r = clientRoom('me'); const modes = new RoomModes(r, el());
   modes.setMode({ mode: null, host: 'me', now: Date.now() });
-  assert.equal(modes.overlay.style.display, 'flex'); assert.equal(Object.keys(modes.buttons).length, 6);
+  assert.equal(modes.overlay.style.display, 'flex'); assert.equal(Object.keys(modes.buttons).length, 7);
   modes.buttons.timeattack.onclick();
   assert.deepEqual(r.sent.at(-1), { type: 'mode', mode: 'timeattack' });
   modes.setMode({ mode: 'timeattack', host: 'me', now: Date.now() });
