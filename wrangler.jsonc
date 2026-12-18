@@ -1,11 +1,18 @@
 {
-  "name": "mudrider-multiplayer",
-  "main": "server/worker.mjs",
-  "compatibility_date": "2026-01-01",
-  "assets": {"directory": "./site", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/multiplayer/*", "/private/*", "/api/leaderboard"]},
-  "durable_objects": {"bindings": [{"name": "ROOMS", "class_name": "RideRoom"}]},
-  "migrations": [{"tag": "v1", "new_sqlite_classes": ["RideRoom"]}],
-  "d1_databases": [
-  { "binding": "DB", "database_name": "mudrider-leaderboard", "database_id": "f7d0708b-9a30-4e37-a297-56b5d6df31b7" }
-]
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "snowboard",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-18",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS"
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "SKI_ROOM", "class_name": "SkiRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SkiRoom"] }
+  ]
 }
