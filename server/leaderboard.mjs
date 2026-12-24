@@ -21,9 +21,15 @@ async function publicId(id) {
   return Array.from(new Uint8Array(hash).slice(0, 8), b => b.toString(16).padStart(2, '0')).join('');
 }
 
+async function knownTrack(track, db) {
+  if (TRACKS.has(track)) return true;
+  const id = /^custom_([0-9a-f]{16})$/.exec(track)?.[1];
+  return !!id && !!(await db.prepare("SELECT 1 FROM levels WHERE id = ?1 AND status = 'published'").bind(id).first());
+}
+
 async function list(url, db) {
   const track = url.searchParams.get('track');
-  if (!TRACKS.has(track)) return json([]);
+  if (!(await knownTrack(track, db))) return json([]);
   const order = url.searchParams.get('mode') === 'time' ? 'time_ms ASC, id ASC' : 'score DESC, time_ms ASC, id ASC';
   const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('limit'), 10) || 50));
   const { results } = await db.prepare(
@@ -45,7 +51,7 @@ async function save(request, url, db) {
   try { run = JSON.parse(text); } catch { return fail('Bad request'); }
   const name = typeof run?.name === 'string' ? run.name.replace(/[\p{Cc}\p{Cf}]/gu, '').trim() : '';
   if (!name || name.length > 20) return fail('Names are 1 to 12 characters');
-  if (typeof run.playerId !== 'string' || !/^[0-9a-f-]{36}$/.test(run.playerId) || !TRACKS.has(run.track)
+  if (typeof run.playerId !== 'string' || !/^[0-9a-f-]{36}$/.test(run.playerId) || !(await knownTrack(run.track, db))
     || !whole(run.timeMs, 1000, 3600e3) || !whole(run.score, 0, 1e7) || !whole(run.crashes, 0, 1e4)) return fail('That run is not valid');
   const recent = await db.prepare('SELECT 1 FROM runs WHERE player_id = ?1 AND created_at > unixepoch() - 3 LIMIT 1').bind(run.playerId).first();
   if (recent) return fail('Wait a moment, then try again', 429);

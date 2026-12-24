@@ -5,6 +5,7 @@ import { LIMITS, SURFACES, courseLength } from '@recipe';
 import { el, mdButton, mdField, mdSelect, mdCheckbox, mdDivider } from './ui.js';
 import { createStore, gradeSpans } from './store.js';
 import { createViews } from './views.js';
+import { createPublishing, clearParent } from './publish.js';
 
 const store = createStore();
 const app = document.getElementById('app');
@@ -36,7 +37,9 @@ const topbar = el(
     redoBtn,
     mdButton({ label: 'Quick start', variant: 'outlined', onClick: () => openQuickStart() }),
     mdButton({ label: 'Import / Export', variant: 'outlined', onClick: () => openJsonDialog() }),
-    mdButton({ label: 'Reset', variant: 'text', onClick: () => { if (confirm('Reset working draft to Hello Hill?')) { store.resetDefault(); views.fitAll(); toast('Reset to Hello Hill'); } } }),
+    mdButton({ label: 'Reset', variant: 'text', onClick: () => { if (confirm('Reset working draft to Hello Hill?')) { store.resetDefault(); clearParent(); views.fitAll(); toast('Reset to Hello Hill'); } } }),
+    mdButton({ label: 'My levels', variant: 'outlined', onClick: () => publishing.myLevels() }),
+    mdButton({ label: 'Publish', variant: 'outlined', onClick: () => publishing.publishDialog() }),
     mdButton({ label: 'Test Ride', variant: 'filled', onClick: handleTestRide }),
   ),
 );
@@ -349,7 +352,7 @@ function openQuickStart() {
     mdField({ label: 'Number of turns', type: 'number', value: turns, min: 0, max: 12, step: 1, onChange: numCommit(v => { turns = v; }, true) }),
     el('div', { class: 'ed-dialog-actions' },
       mdButton({ label: 'Cancel', variant: 'text', onClick: close }),
-      mdButton({ label: 'Generate', variant: 'filled', onClick: () => { store.applyQuickStart({ length, steepness, turns, name }); views.fitAll(); close(); toast('Generated starter line'); } }),
+      mdButton({ label: 'Generate', variant: 'filled', onClick: () => { store.applyQuickStart({ length, steepness, turns, name }); clearParent(); views.fitAll(); close(); toast('Generated starter line'); } }),
     ),
   ]);
 }
@@ -373,6 +376,7 @@ function openJsonDialog() {
             errBox.replaceChildren(el('ul', { class: 'ed-errors', role: 'alert' }, ...res.problems.slice(0, 6).map(p => el('li', {}, p))));
             return;
           }
+          clearParent();
           views.fitAll();
           close();
           toast('Recipe imported');
@@ -390,6 +394,9 @@ function handleTestRide() {
   }
   window.location.href = `/game/custom?draft=${encodeURIComponent(res.key)}`;
 }
+
+const publishing = createPublishing({ store, views, openDialog, toast });
+publishing.remix();
 
 // Keyboard shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z)
 window.addEventListener('keydown', e => {

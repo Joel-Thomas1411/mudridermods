@@ -5,7 +5,7 @@
 import { f as useNavigate, r as React } from '../assets/react-vendor-CqzC68fF-v45.js';
 import { m as markReady, r as reportError } from '../assets/index-ByG3KMXG-v45.js';
 import { A as GameEngine } from '../assets/ScoredFinish-C9VPzTph-v45.js';
-import { validateRecipe } from './recipe.mjs';
+import { validateRecipe, canonicalize } from './recipe.mjs';
 import { buildCourse, buildGenericTerrain } from './courseBuilder.js';
 
 const LEVEL_ID_RE = /^[0-9a-f]{16}$/;
@@ -157,6 +157,12 @@ export default function CustomMapPage() {
           onEvent: ev => {
             if (ev?.type === 'finish' && Number.isFinite(ev.result?.elapsedMs)) {
               setFinishTimeMs(ev.result.elapsedMs);
+              const key = new URLSearchParams(window.location.search).get('draft');
+              if (key) {
+                try {
+                  localStorage.setItem(`mrfinish:${key}`, JSON.stringify({ ms: Math.round(ev.result.elapsedMs), course: canonicalize({ ...bundle.recipe, name: 'x', author: '' }) }));
+                } catch { /* storage blocked: publish without the badge */ }
+              }
             }
           },
           course: {
