@@ -1,5 +1,25 @@
-.mr-home-buttons{display:flex;gap:8px;flex-shrink:0}
-.mr-home-buttons button{flex:1;padding:12px;border-radius:12px;border:1px solid #ffffff40;background:#000a;color:#fff;font-weight:700}
+/* Homescreen: match the game's own menu items (g-cut/g-display look). */
+.mr-home-item{display:flex;width:100%;align-items:center;justify-content:space-between;gap:12px;padding:20px 24px;border:0;text-align:left;cursor:pointer;flex-shrink:0;background:rgba(24,28,40,.42);color:#fff;transition:background-color .15s ease,color .15s ease;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);-webkit-tap-highlight-color:transparent}
+.mr-home-item .mr-home-label{font-family:Barlow Condensed,PingFang SC,Microsoft YaHei,sans-serif;font-weight:800;font-style:italic;text-transform:uppercase;letter-spacing:.02em;line-height:.9;font-size:1.875rem}
+.mr-home-chevron{width:24px;height:24px;flex-shrink:0;color:rgba(255,255,255,.4);transition:transform .15s ease,color .15s ease}
+.mr-home-item:hover,.mr-home-item:focus-visible{background:#ffc83d;color:#10160a;outline:none}
+.mr-home-item:hover .mr-home-chevron,.mr-home-item:focus-visible .mr-home-chevron{transform:translateX(4px);color:#10160a}
+@media (min-width:640px){.mr-home-item .mr-home-label{font-size:2.25rem}}
+/* Keep all 10 items on screen at 768px height and clear the "Free play" card at the top right. */
+@media (orientation:landscape) and (min-height:521px){.g-home-menu{padding-top:6.5rem;padding-bottom:1rem}}
+@media (orientation:landscape) and (min-height:521px) and (max-height:960px){
+  .g-home-menu>button{padding-top:.6rem;padding-bottom:.6rem}
+  .g-home-menu>button .g-display,.g-home-menu>button .mr-home-label{font-size:1.8rem}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .mr-home-item{padding-top:8px;padding-bottom:8px}
+  .mr-home-item .mr-home-label{font-size:1.25rem}
+}
+/* Phone portrait: compact rows so most of the menu is visible without scrolling. */
+@media (orientation:portrait) and (max-width:640px){
+  .mr-home-item{padding:14px 20px}
+  .mr-home-item .mr-home-label{font-size:1.55rem}
+}
 .mr-community{width:min(640px,94vw);max-height:88dvh;padding:16px;border:1px solid #ffffff30;border-radius:16px;background:#14171c;color:#fff;overflow:auto;pointer-events:auto}
 .mr-community::backdrop{background:#000a}
 .mr-community header,.mr-community nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}

@@ -131,14 +131,49 @@ function openBrowser() {
   load(true);
 }
 
+function chevron() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'mr-home-chevron');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'm9 18 6-6-6-6');
+  svg.append(path);
+  return svg;
+}
+
+function menuItem(label, onclick) {
+  return h('button', { type: 'button', className: 'mr-home-item g-cut', onclick },
+    h('span', { className: 'g-display mr-home-label', textContent: label }), chevron());
+}
+
 function addButtons() {
   const menu = document.querySelector('.g-home-menu');
   if (!menu || menu.querySelector('[data-mr-community]')) return;
-  const box = h('div', { className: 'mr-home-buttons' },
-    button('Create a map', () => location.assign('/level-editor/')),
-    button('Community maps', openBrowser));
-  box.dataset.mrCommunity = '';
-  menu.append(box);
+  const create = menuItem('Create a map', () => location.assign('/level-editor/'));
+  const browse = menuItem('Community maps', openBrowser);
+  create.dataset.mrCommunity = '';
+  browse.dataset.mrCommunity = '';
+  menu.append(create, browse);
+  // Arrow keys move focus through all menu items, including the two new ones.
+  menu.addEventListener('keydown', e => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    const list = [...menu.querySelectorAll(':scope > button')];
+    const i = list.indexOf(document.activeElement);
+    if (i === -1) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const next = e.key === 'ArrowDown' ? (i + 1) % list.length
+      : e.key === 'ArrowUp' ? (i - 1 + list.length) % list.length
+      : e.key === 'Home' ? 0 : list.length - 1;
+    list[next].focus();
+  });
 }
 new MutationObserver(addButtons).observe(document.documentElement, { childList: true, subtree: true });
 addButtons();

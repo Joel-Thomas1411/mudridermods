@@ -33,7 +33,7 @@ Minimal patches applied to compiled bundles under `site/game/assets/`. Re-apply 
 3. Confirm `/game/custom` and `/game/custom/` remain in `site/_redirects`.
 
 ## 2. Community buttons on the homescreen
-- `site/index.html`, `site/game/index.html`: added `community-ui.css` and `community-ui.js` (`?v=46`) before `</body>`.
+- `site/index.html`, `site/game/index.html`: added `community-ui.css` and `community-ui.js` (`?v=48`) before `</body>`. The buttons sit inside `.g-home-menu` and use the game's menu item look.
 
 ## 3. Longer room code field
 - `site/game/assets/GameHomePage-B2r3kTXe-v45.js`: `autoComplete:"off",maxLength:24` -> `maxLength:32`, so `<levelId>-<code>` (27 characters) fits.
