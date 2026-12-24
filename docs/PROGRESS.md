@@ -12,11 +12,14 @@
 - CustomMapPage writes mrfinish:mr-draft-test {ms, course}; used only if the course is unchanged.
 
 ## Task 3 (homescreen): done
-- site/game/community-ui.js/.css. Headless Chromium: publish from editor, list, thumbnail, Escape work. Not tried: ride, like, report, phone width.
-- Menu buttons are simpler than the game's own menu items.
+## Task 4 (community multiplayer): done for join and rooms
+- Checked headless: host, invite link, typed code, 2 riders, built-in room still connects.
+- Fixed: published levels with jumps (lane: null) failed to load.
+- Not checked: Race/Time Attack finish, leaderboard save, removed-level join refusal.
+- Skipped: Community section in the MultiplayerPanel picker, per-level best times list, replays/ghosts, numeric room moving to a community map.
 
 ## Next
-Task 4: multiplayer on community maps (then enable Host multiplayer). Task 5 must bump the CustomMapPage.js version.
+Task 5: plumbing and docs (bump versions of multiplayer-v45.js, modes-ui.js, CustomMapPage.js). Then task 6.
 
 ## Known problems
 - No admin list of pending levels.

@@ -34,3 +34,6 @@ Minimal patches applied to compiled bundles under `site/game/assets/`. Re-apply 
 
 ## 2. Community buttons on the homescreen
 - `site/index.html`, `site/game/index.html`: added `community-ui.css` and `community-ui.js` (`?v=46`) before `</body>`.
+
+## 3. Longer room code field
+- `site/game/assets/GameHomePage-B2r3kTXe-v45.js`: `autoComplete:"off",maxLength:24` -> `maxLength:32`, so `<levelId>-<code>` (27 characters) fits.

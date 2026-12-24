@@ -173,7 +173,7 @@ export function validateRecipe(recipe) {
             problems.push(`${p}.${seg}: must be a finite number ${LIMITS.MIN_JUMP_SEG}..${LIMITS.MAX_JUMP_SEG}`);
           }
         }
-        if (j.lane !== undefined) {
+        if (j.lane !== undefined && j.lane !== null) {
           if (!Array.isArray(j.lane) || j.lane.length !== 2
             || !isFiniteNum(j.lane[0], LIMITS.MIN_LANE, LIMITS.MAX_LANE)
             || !isFiniteNum(j.lane[1], LIMITS.MIN_LANE, LIMITS.MAX_LANE)

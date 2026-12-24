@@ -83,7 +83,11 @@ function card(level, status) {
   thumbs.observe(thumb);
   showStats();
   return h('li', {}, thumb, h('div', {}, h('h3', { textContent: level.name }), stats,
-    ride, like, button('Host multiplayer', null, { disabled: true, title: 'Coming soon' }), reason));
+    ride, like, button('Host multiplayer', () => {
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(10)), n => chars[n % 32]).join('');
+      location.assign(`/game/custom?level=${level.id}&mp=${code}`);
+    }), reason));
 }
 
 function openBrowser() {
@@ -138,3 +142,15 @@ function addButtons() {
 }
 new MutationObserver(addButtons).observe(document.documentElement, { childList: true, subtree: true });
 addButtons();
+
+// In a community room, offer the current address as an invite link.
+setInterval(() => {
+  const params = new URLSearchParams(location.search);
+  const show = location.pathname.startsWith('/game/custom') && params.has('level') && params.has('mp');
+  let invite = document.querySelector('.mr-invite');
+  if (!show) invite?.remove();
+  else if (!invite) {
+    invite = button('Copy invite link', () => navigator.clipboard.writeText(location.href).then(() => { invite.textContent = 'Link copied'; }, () => prompt('Copy this link', location.href)), { className: 'mr-invite' });
+    document.body.append(invite);
+  }
+}, 1000);

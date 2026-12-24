@@ -129,6 +129,10 @@ export class RoomModes {
       b.type = 'button';
       b.append(make('div', 'font:800 15px system-ui;color:#ffc83d', MODE_INFO[key].label), make('div', 'color:#c6cfdb;margin-top:2px;font-weight:600', MODE_INFO[key].blurb));
       b.onclick = () => { b.blur(); this.choose(key); };
+      if (this.room.room?.map === 'custom' && (key === 'tag' || key === 'ctf')) {
+        b.disabled = true; b.style.opacity = '.45'; b.style.cursor = 'default';
+        b.lastChild.textContent = 'Not available on community maps.';
+      }
       this.buttons[key] = b;
       this.options.append(b);
     }

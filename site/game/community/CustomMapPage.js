@@ -126,9 +126,17 @@ export default function CustomMapPage() {
     setLoadError(null);
     setFinishTimeMs(null);
 
+    // A typed join code arrives as ?mp=<levelId>-<code>: rewrite it to ?level=&mp=.
+    const join = /^([0-9a-f]{16})-([A-Z2-9]{10})$/.exec(new URLSearchParams(search).get('mp') || '');
+    if (join) {
+      window.location.replace(`/game/custom?level=${join[1]}&mp=${join[2]}`); // full load: this page does not follow router search changes
+      return undefined;
+    }
+
     loadRecipe(search, controller.signal)
       .then(({ recipe, sourceLabel }) => {
         if (!active) return;
+        window.mrLevelName = recipe.name;
         const track = buildCourse(recipe);
         const terrain = buildGenericTerrain(track);
         setBundle({ recipe, sourceLabel, track, terrain });
@@ -157,7 +165,10 @@ export default function CustomMapPage() {
           onEvent: ev => {
             if (ev?.type === 'finish' && Number.isFinite(ev.result?.elapsedMs)) {
               setFinishTimeMs(ev.result.elapsedMs);
-              const key = new URLSearchParams(window.location.search).get('draft');
+              const params = new URLSearchParams(window.location.search);
+              const level = params.get('level');
+              if (level) window.mrSaveRun?.(`custom_${level}`, { elapsedMs: ev.result.elapsedMs, score: Math.round(ev.result.score) || 0, crashes: ev.result.crashes || 0 });
+              const key = params.get('draft');
               if (key) {
                 try {
                   localStorage.setItem(`mrfinish:${key}`, JSON.stringify({ ms: Math.round(ev.result.elapsedMs), course: canonicalize({ ...bundle.recipe, name: 'x', author: '' }) }));
