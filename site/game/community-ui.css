@@ -1,0 +1,15 @@
+.mr-home-buttons{display:flex;gap:8px;flex-shrink:0}
+.mr-home-buttons button{flex:1;padding:12px;border-radius:12px;border:1px solid #ffffff40;background:#000a;color:#fff;font-weight:700}
+.mr-community{width:min(640px,94vw);max-height:88dvh;padding:16px;border:1px solid #ffffff30;border-radius:16px;background:#14171c;color:#fff;overflow:auto;pointer-events:auto}
+.mr-community::backdrop{background:#000a}
+.mr-community header,.mr-community nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mr-community header h2{flex:1;margin:0;font-size:20px}
+.mr-community button,.mr-community select,.mr-community input{padding:6px 10px;border-radius:8px;border:1px solid #ffffff40;background:#232832;color:#fff}
+.mr-community button[aria-pressed=true]{background:#e8a13a;color:#000}
+.mr-community button:disabled{opacity:.45}
+.mr-community ul{list-style:none;padding:0}
+.mr-community li{display:flex;gap:12px;padding:12px 0;border-top:1px solid #ffffff20}
+.mr-community h3,.mr-community li p{margin:0 0 6px;overflow-wrap:anywhere}
+.mr-thumb{width:80px;height:80px;flex-shrink:0}
+.mr-thumb svg{width:100%;height:100%}
+.mr-thumb polyline{fill:none;stroke:#e8a13a;stroke-width:2;vector-effect:non-scaling-stroke}

@@ -31,3 +31,6 @@ Minimal patches applied to compiled bundles under `site/game/assets/`. Re-apply 
 1. Apply Edit 1a and Edit 1b above to the new `index-*-v*.js` bundle (using an unused identifier if `MrCustom` is taken).
 2. Run `node scripts/update-audit.mjs` to refresh `site/index.html` and `site/game/index.html`.
 3. Confirm `/game/custom` and `/game/custom/` remain in `site/_redirects`.
+
+## 2. Community buttons on the homescreen
+- `site/index.html`, `site/game/index.html`: added `community-ui.css` and `community-ui.js` (`?v=46`) before `</body>`.

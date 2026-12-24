@@ -11,8 +11,12 @@
 - editor/src/publish.js: Publish dialog, playerId, My levels (a dialog, not a separate page), drafts, ?remix=.
 - CustomMapPage writes mrfinish:mr-draft-test {ms, course}; used only if the course is unchanged.
 
+## Task 3 (homescreen): done
+- site/game/community-ui.js/.css. Headless Chromium: publish from editor, list, thumbnail, Escape work. Not tried: ride, like, report, phone width.
+- Menu buttons are simpler than the game's own menu items.
+
 ## Next
-Click through task 2, then task 3 (homescreen). Task 5 must bump the CustomMapPage.js version.
+Task 4: multiplayer on community maps (then enable Host multiplayer). Task 5 must bump the CustomMapPage.js version.
 
 ## Known problems
 - No admin list of pending levels.
