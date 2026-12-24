@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "Hello Hill",
+  "author": "you",
+  "grades": [
+    { "len": 150, "grade": 0.08 },
+    { "len": 250, "grade": 0.14 },
+    { "len": 200, "grade": 0.10 },
+    { "len": 200, "grade": 0.18 }
+  ],
+  "turns": [
+    { "at": 150, "len": 60, "deg": 45, "kind": "berm", "bank": 26 },
+    { "at": 450, "len": 80, "deg": -60, "kind": "berm", "bank": 26 }
+  ],
+  "jumps": [
+    { "at": 300, "kind": "table", "height": 1.5, "up": 6, "table": 4, "down": 6 },
+    { "at": 600, "kind": "roller", "shape": "hump", "height": 1.0, "up": 5, "table": 0, "down": 5 }
+  ],
+  "widths": [{ "from": 100, "to": 800, "half": 5.5, "ease": 20 }],
+  "surfaces": [{ "from": 0, "to": 800, "surface": "piste" }]
+}

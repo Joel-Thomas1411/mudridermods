@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/mudrider/level.schema.json",
+  "title": "MudRider level recipe (v1)",
+  "description": "Grade convention: positive grade = downhill (matches the game: h[i+1] = h[i] - grade[i]). Total length (50..5000 m) and 'within the course' rules are enforced by shared/recipe.mjs.",
+  "type": "object",
+  "required": ["version", "name", "grades"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+    "author": { "type": "string", "maxLength": 24 },
+    "grades": { "type": "array", "minItems": 1, "maxItems": 200, "items": { "$ref": "#/$defs/grade" } },
+    "turns": { "type": "array", "maxItems": 100, "items": { "$ref": "#/$defs/turn" } },
+    "jumps": { "type": "array", "maxItems": 150, "items": { "$ref": "#/$defs/jump" } },
+    "widths": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/width" } },
+    "surfaces": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/surface" } }
+  },
+  "$defs": {
+    "grade": {
+      "type": "object",
+      "required": ["len", "grade"],
+      "additionalProperties": false,
+      "properties": {
+        "len": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "grade": { "type": "number", "minimum": -1, "maximum": 1 },
+        "sharp": { "type": "boolean" }
+      }
+    },
+    "turn": {
+      "type": "object",
+      "required": ["at", "len", "deg", "kind"],
+      "additionalProperties": false,
+      "properties": {
+        "at": { "type": "integer", "minimum": 0 },
+        "len": { "type": "integer", "minimum": 5, "maximum": 300 },
+        "deg": { "type": "number", "minimum": -180, "maximum": 180 },
+        "kind": { "enum": ["flat", "berm", "off"] },
+        "bank": { "type": "number", "minimum": 0, "maximum": 45 }
+      }
+    },
+    "jump": {
+      "type": "object",
+      "required": ["at", "kind", "height", "up", "table", "down"],
+      "additionalProperties": false,
+      "properties": {
+        "at": { "type": "integer", "minimum": 0 },
+        "kind": { "enum": ["table", "roller"] },
+        "shape": { "type": "string", "maxLength": 24 },
+        "height": { "type": "number", "minimum": 0, "maximum": 8 },
+        "up": { "type": "number", "minimum": 0, "maximum": 40 },
+        "table": { "type": "number", "minimum": 0, "maximum": 40 },
+        "down": { "type": "number", "minimum": 0, "maximum": 40 },
+        "lane": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": { "type": "number", "minimum": -20, "maximum": 20 }
+        }
+      }
+    },
+    "width": {
+      "type": "object",
+      "required": ["from", "to", "half", "ease"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "type": "integer", "minimum": 0 },
+        "to": { "type": "integer", "minimum": 1 },
+        "half": { "type": "number", "minimum": 2, "maximum": 20 },
+        "ease": { "type": "number", "minimum": 0, "maximum": 100 }
+      }
+    },
+    "surface": {
+      "type": "object",
+      "required": ["from", "to", "surface"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "type": "integer", "minimum": 0 },
+        "to": { "type": "integer", "minimum": 1 },
+        "surface": {
+          "enum": ["dirt", "hardpack", "rock", "asphalt", "concrete", "cobble", "piste", "powder", "crud", "foam"]
+        }
+      }
+    }
+  }
+}
