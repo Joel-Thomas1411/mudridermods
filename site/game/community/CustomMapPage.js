@@ -1,13 +1,16 @@
-// Spike for /game/custom: loads hard-coded hello-hill recipe into the real game engine.
+// /game/custom page: loads a community level (?level=<id>), an editor draft (?draft=<key>),
+// or the built-in Hello Hill fallback when neither query parameter is present.
 // Plain ESM (no TypeScript, no JSX), modeled on GroundSkillsPage-DuZfe6ts-v45.js.
 
-import { r as React } from '../assets/react-vendor-CqzC68fF-v45.js';
+import { f as useNavigate, r as React } from '../assets/react-vendor-CqzC68fF-v45.js';
 import { m as markReady, r as reportError } from '../assets/index-ByG3KMXG-v45.js';
 import { A as GameEngine } from '../assets/ScoredFinish-C9VPzTph-v45.js';
 import { validateRecipe } from './recipe.mjs';
 import { buildCourse, buildGenericTerrain } from './courseBuilder.js';
 
-// Hard-coded copy of shared/samples/hello-hill.json for the WP2 spike.
+const LEVEL_ID_RE = /^[0-9a-f]{16}$/;
+
+// Fallback copy of shared/samples/hello-hill.json when neither ?level= nor ?draft= is set.
 const HELLO_HILL = {
   version: 1,
   name: 'Hello Hill',
@@ -30,33 +33,121 @@ const HELLO_HILL = {
   surfaces: [{ from: 0, to: 800, surface: 'piste' }],
 };
 
+function readDraft(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    throw new Error('Could not read localStorage (storage may be blocked or in private mode).');
+  }
+}
+
+async function loadRecipe(search, signal) {
+  const params = new URLSearchParams(search);
+  const levelId = params.get('level');
+  const draftKey = params.get('draft');
+
+  let recipe;
+  let sourceLabel;
+
+  if (levelId !== null && levelId !== '') {
+    if (!LEVEL_ID_RE.test(levelId)) {
+      throw new Error(`Invalid level ID "${levelId}". Expected 16 lowercase hex characters.`);
+    }
+    let res;
+    try {
+      res = await fetch(`/api/levels/${encodeURIComponent(levelId)}`, { cache: 'no-store', signal });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw err;
+      throw new Error('Could not reach the server to load this level.');
+    }
+    if (res.status === 404) throw new Error('This level was not found or has been removed.');
+    if (!res.ok) throw new Error(`Could not load level (HTTP ${res.status}).`);
+    let payload;
+    try {
+      payload = await res.json();
+    } catch {
+      throw new Error('Server returned invalid JSON for this level.');
+    }
+    recipe = payload && typeof payload === 'object' && 'recipe' in payload ? payload.recipe : payload;
+    sourceLabel = 'Community level';
+  } else if (draftKey !== null && draftKey !== '') {
+    const raw = readDraft(draftKey);
+    if (raw === null) throw new Error(`Draft "${draftKey}" was not found in this browser.`);
+    try {
+      recipe = JSON.parse(raw);
+    } catch {
+      throw new Error(`Draft "${draftKey}" is not valid JSON.`);
+    }
+    sourceLabel = 'Editor draft';
+  } else {
+    recipe = HELLO_HILL;
+    sourceLabel = 'Sample track';
+  }
+
+  const problems = validateRecipe(recipe);
+  if (problems.length) {
+    const shown = problems.slice(0, 5).join('; ');
+    const more = problems.length > 5 ? ` (+${problems.length - 5} more)` : '';
+    throw new Error(`Invalid level recipe: ${shown}${more}`);
+  }
+
+  return { recipe, sourceLabel };
+}
+
 const h = React.createElement;
 
 export default function CustomMapPage() {
+  const navigate = useNavigate();
   const containerRef = React.useRef(null);
+  const [bundle, setBundle] = React.useState(null);
+  const [loadError, setLoadError] = React.useState(null);
   const [game, setGame] = React.useState(null);
   const [phase, setPhase] = React.useState('idle');
   const [paused, setPaused] = React.useState(false);
   const [countdown, setCountdown] = React.useState(0);
   const [speed, setSpeed] = React.useState(0);
   const [finishTimeMs, setFinishTimeMs] = React.useState(null);
-  const [error, setError] = React.useState(null);
-
-  const courseBundle = React.useMemo(() => {
-    const problems = validateRecipe(HELLO_HILL);
-    if (problems.length) return { error: problems.join('; ') };
-    const track = buildCourse(HELLO_HILL);
-    const terrain = buildGenericTerrain(track);
-    return { track, terrain, error: null };
-  }, []);
+  const [search, setSearch] = React.useState(() => window.location.search);
 
   const mobile = React.useMemo(() => window.matchMedia('(pointer: coarse)').matches, []);
 
+  // Keep search in sync if SPA navigation updates ?level= or ?draft=.
   React.useEffect(() => {
-    if (courseBundle.error) {
-      setError(`Invalid recipe: ${courseBundle.error}`);
-      return;
-    }
+    const onPop = () => setSearch(window.location.search);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  // 1. Load and validate the recipe, then build CourseData + generic DemData.
+  React.useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    setBundle(null);
+    setLoadError(null);
+    setFinishTimeMs(null);
+
+    loadRecipe(search, controller.signal)
+      .then(({ recipe, sourceLabel }) => {
+        if (!active) return;
+        const track = buildCourse(recipe);
+        const terrain = buildGenericTerrain(track);
+        setBundle({ recipe, sourceLabel, track, terrain });
+      })
+      .catch(err => {
+        if (!active || err?.name === 'AbortError') return;
+        setLoadError(err?.message || 'Could not load this level.');
+        markReady();
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [search]);
+
+  // 2. Mount the real game engine once the course bundle is ready.
+  React.useEffect(() => {
+    if (!bundle) return;
     let instance = null;
     let poll = 0;
     const timer = window.setTimeout(() => {
@@ -69,9 +160,9 @@ export default function CustomMapPage() {
             }
           },
           course: {
-            data: courseBundle.track,
+            data: bundle.track,
             world: {
-              dem: courseBundle.terrain,
+              dem: bundle.terrain,
               gondolas: null,
               town: false,
               vegetation: 1,
@@ -92,16 +183,22 @@ export default function CustomMapPage() {
       } catch (err) {
         console.error(err);
         reportError(err);
-        setError(err?.message || 'Could not start custom map.');
+        setLoadError(err?.message || 'Could not start custom map.');
       }
     }, 30);
 
     return () => {
       window.clearTimeout(timer);
       window.clearInterval(poll);
+      setGame(null);
       instance?.dispose?.();
     };
-  }, [courseBundle, mobile]);
+  }, [bundle, mobile]);
+
+  const goHome = React.useCallback(() => {
+    try { game?.setPaused?.(false); } catch {}
+    navigate('/game');
+  }, [game, navigate]);
 
   const startRide = React.useCallback(() => {
     if (!game) return;
@@ -113,9 +210,12 @@ export default function CustomMapPage() {
   React.useEffect(() => {
     if (!game) return;
     const onKey = e => {
-      if (e.code === 'Escape') game.setPaused(!game.isPaused());
-      if (e.code === 'Enter' && game.getHud().phase === 'idle') startRide();
-      if (e.code === 'Backspace' && !e.repeat && !game.isPaused() && game.getHud().phase !== 'idle') {
+      if (e.code === 'Escape') {
+        if (game.getHud().phase === 'idle') goHome();
+        else game.setPaused(!game.isPaused());
+      } else if (e.code === 'Enter' && game.getHud().phase === 'idle') {
+        startRide();
+      } else if (e.code === 'Backspace' && !e.repeat && !game.isPaused() && game.getHud().phase !== 'idle') {
         e.preventDefault();
         startRide();
       }
@@ -126,7 +226,7 @@ export default function CustomMapPage() {
       else game.setPaused(!game.isPaused());
     };
     return () => window.removeEventListener('keydown', onKey);
-  }, [game, startRide]);
+  }, [game, goHome, startRide]);
 
   const btnStyle = {
     padding: '10px 18px',
@@ -142,30 +242,30 @@ export default function CustomMapPage() {
     'div',
     { className: 'fixed inset-0 bg-[#9ecff0] overflow-hidden select-none', style: { touchAction: 'none' } },
     h('div', { ref: containerRef, className: 'absolute inset-0' }),
-    error && h(
+    loadError && h(
       'div',
       {
         role: 'alert',
         style: {
           position: 'fixed', inset: 0, zIndex: 50, display: 'flex', alignItems: 'center',
-          justifyContent: 'center', background: '#10141ef0', color: '#fff', padding: 24,
+          justifyContent: 'center', background: '#10141ef5', color: '#fff', padding: 24,
           font: '600 15px/1.5 system-ui',
         },
       },
       h(
         'div',
         { style: { maxWidth: 480, textAlign: 'center' } },
-        h('h2', { style: { fontSize: 22, marginBottom: 8 } }, 'Custom map error'),
-        h('p', { style: { color: '#ffb4a2', marginBottom: 16 } }, error),
-        h('a', { href: '/game/', style: { ...btnStyle, textDecoration: 'none', background: '#ffc83d', color: '#111' } }, 'Back to menu'),
+        h('h2', { style: { fontSize: 22, marginBottom: 8 } }, 'Could not load map'),
+        h('p', { style: { color: '#ffb4a2', marginBottom: 18, overflowWrap: 'anywhere' } }, loadError),
+        h('button', { type: 'button', onClick: goHome, style: { ...btnStyle, background: '#ffc83d', color: '#111' } }, 'Back to menu'),
       ),
     ),
-    !error && !game && h(
+    !loadError && !game && h(
       'div',
       { style: { position: 'fixed', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', font: '700 18px system-ui', background: '#10141ecc' } },
-      'Loading Hello Hill…',
+      bundle ? `Loading ${bundle.recipe.name}…` : 'Loading map…',
     ),
-    game && phase === 'idle' && h(
+    !loadError && game && phase === 'idle' && bundle && h(
       'div',
       { style: { position: 'fixed', inset: 0, pointerEvents: 'none', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 20 } },
       h(
@@ -174,10 +274,13 @@ export default function CustomMapPage() {
         h(
           'div',
           { style: { background: '#141820dd', color: '#fff', padding: '10px 14px', borderRadius: 6, font: '700 14px system-ui' } },
-          h('div', { style: { fontSize: 20 } }, HELLO_HILL.name),
-          h('div', { style: { fontSize: 12, color: '#aab4c2' } }, `Community spike · ${courseBundle.track.length} m`),
+          h('div', { style: { fontSize: 20 } }, bundle.recipe.name),
+          h('div', { style: { fontSize: 12, color: '#aab4c2' } }, `${bundle.sourceLabel} · ${bundle.track.length} m`),
         ),
-        h('a', { href: '/game/', style: { ...btnStyle, pointerEvents: 'auto', textDecoration: 'none' } }, 'Back'),
+        h('div', { style: { display: 'flex', gap: 8, pointerEvents: 'auto' } },
+          bundle.sourceLabel === 'Editor draft' && h('a', { href: '/level-editor/', style: { ...btnStyle, textDecoration: 'none' } }, 'Back to editor'),
+          h('button', { type: 'button', onClick: goHome, style: btnStyle }, 'Back'),
+        ),
       ),
       h(
         'div',
@@ -185,24 +288,24 @@ export default function CustomMapPage() {
         h('button', { type: 'button', onClick: startRide, style: { ...btnStyle, background: '#c8ff3c', color: '#10160a', fontSize: 22, padding: '14px 48px' } }, 'START'),
       ),
     ),
-    game && phase === 'countdown' && h(
+    !loadError && game && phase === 'countdown' && h(
       'div',
       { style: { position: 'fixed', inset: 0, pointerEvents: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', font: '900 72px system-ui', textShadow: '0 4px 18px #000a' } },
       countdown > 0 ? String(Math.ceil(countdown)) : 'GO!',
     ),
-    game && (phase === 'running' || phase === 'crashed') && !paused && h(
+    !loadError && game && (phase === 'running' || phase === 'crashed') && !paused && h(
       'div',
       { style: { position: 'fixed', right: 16, bottom: 16, pointerEvents: 'none', background: '#141820dd', color: '#fff', padding: '8px 14px', borderRadius: 6, font: '800 18px system-ui' } },
       `${speed} km/h`,
     ),
-    game && paused && h(
+    !loadError && game && paused && h(
       'div',
       { style: { position: 'fixed', inset: 0, zIndex: 40, background: '#0b0e14aa', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 } },
       h('button', { type: 'button', onClick: () => game.setPaused(false), style: { ...btnStyle, background: '#ffc83d', color: '#111' } }, 'Resume'),
       h('button', { type: 'button', onClick: startRide, style: btnStyle }, 'Restart'),
-      h('a', { href: '/game/', style: { ...btnStyle, textDecoration: 'none' } }, 'Exit'),
+      h('button', { type: 'button', onClick: goHome, style: btnStyle }, 'Exit'),
     ),
-    game && phase === 'finished' && h(
+    !loadError && game && phase === 'finished' && h(
       'div',
       { style: { position: 'fixed', inset: 0, zIndex: 40, background: '#0b0e14bb', display: 'flex', alignItems: 'center', justifyContent: 'center', flexDirection: 'column', gap: 12, color: '#fff', font: '700 18px system-ui' } },
       h('div', { style: { fontSize: 28, color: '#c8ff3c' } }, 'FINISH!'),
@@ -211,7 +314,7 @@ export default function CustomMapPage() {
         'div',
         { style: { display: 'flex', gap: 10 } },
         h('button', { type: 'button', onClick: startRide, style: { ...btnStyle, background: '#c8ff3c', color: '#10160a' } }, 'Ride again'),
-        h('a', { href: '/game/', style: { ...btnStyle, textDecoration: 'none' } }, 'Exit'),
+        h('button', { type: 'button', onClick: goHome, style: btnStyle }, 'Exit'),
       ),
     ),
   );

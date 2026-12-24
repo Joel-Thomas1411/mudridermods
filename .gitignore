@@ -1,1 +1,6 @@
 .env
+
+.dev.vars
+.wrangler/
+node_modules/
+db/backup-*.sql
