@@ -19,6 +19,8 @@
 @media (orientation:portrait) and (max-width:640px){
   .mr-home-item{padding:14px 20px}
   .mr-home-item .mr-home-label{font-size:1.55rem}
+  /* Shrink and left-align the logo so it does not cover the "Free play" button. */
+  .mr-home-logo{align-self:flex-start;width:34vw;max-width:none}
 }
 
 /* Community maps browser */

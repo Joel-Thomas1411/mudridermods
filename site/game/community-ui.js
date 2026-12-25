@@ -385,6 +385,8 @@ function menuItem(label, onclick) {
 function addButtons() {
   const menu = document.querySelector('.g-home-menu');
   if (!menu || menu.querySelector('[data-mr-community]')) return;
+  const logo = menu.closest('.gui')?.querySelector('h1');
+  if (logo) logo.classList.add('mr-home-logo');
   const create = menuItem('Create a map', () => location.assign('/level-editor/'));
   const browse = menuItem('Community maps', openBrowser);
   create.dataset.mrCommunity = '';
