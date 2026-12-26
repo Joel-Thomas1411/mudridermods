@@ -8,7 +8,8 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@material/web": "^2.2.0"
+    "@material/web": "^2.2.0",
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "vite": "^6.0.0"

@@ -1,6 +1,6 @@
 # Level Editor Plan (Step 3)
 
-Status: commit 1 in progress. Commits 1–7 rebuild the level editor in `editor/src/` and output to `site/level-editor/`.
+Status: commit 2 in progress. Commits 1–7 rebuild the level editor in `editor/src/` and output to `site/level-editor/`.
 
 ## Rules for every commit
 
@@ -14,8 +14,8 @@ Status: commit 1 in progress. Commits 1–7 rebuild the level editor in `editor/
 
 ## Commits
 
-1. **Scaffold**: add `three`, new app shell and game theme CSS. Existing features still work. *(in progress)*
-2. **3D viewport**: scene from `buildCourse` and `buildGenericTerrain` (same as `CustomMapPage`, no separate ribbon), markers, orbit/pan/zoom, Fit, follow camera, plan view toggle. **Stop: build, screenshots.**
+1. **Scaffold**: add `three`, new app shell and game theme CSS. Existing features still work. *(done)*
+2. **3D viewport**: scene from `buildCourse` and `buildGenericTerrain` (same as `CustomMapPage`, no separate ribbon), markers, orbit/pan/zoom, Fit, follow camera, plan view toggle. **Stop: build, screenshots.** *(in progress)*
 3. **Palette and inspector**: icons with full labels, sliders + exact number fields, piece list, selection, floating Delete/Duplicate toolbar.
 4. **Placing**: palette click and drag, ghost preview, snapping, drag position along the track. **Stop: build, screenshots.**
 5. **Handles**: length, height, width, turn angle, with one-step undo per drag.
@@ -36,6 +36,7 @@ Status: commit 1 in progress. Commits 1–7 rebuild the level editor in `editor/
 - `editor/src/publish.js`: publish dialog, My levels, remix, creator cleared check.
 - `editor/src/ui.js`: Material wrappers.
 - `editor/src/styles.css`: theme and layout.
+- `editor/src/viewport.js`: three.js 3D viewport (added in commit 2).
 
 ## Progress notes
 

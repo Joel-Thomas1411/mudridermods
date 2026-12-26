@@ -1,65 +1,52 @@
-/* Material 3 design tokens — light and dark follow system preference.
-   Self-hosted system font stack; zero external CDN requests. */
+/* MudRider editor: dark game theme built from the same shapes and colors as the game UI.
+   Material tokens are set once here; the editor always uses the dark theme. */
 :root {
-  --md-sys-color-primary: #3b6a00;
-  --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #b5f46a;
-  --md-sys-color-on-primary-container: #0f2000;
-  --md-sys-color-secondary: #56624b;
-  --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #d9e7ca;
-  --md-sys-color-on-secondary-container: #141e0c;
-  --md-sys-color-tertiary: #386663;
-  --md-sys-color-error: #ba1a1a;
-  --md-sys-color-on-error: #ffffff;
-  --md-sys-color-error-container: #ffdad6;
-  --md-sys-color-on-error-container: #410002;
-  --md-sys-color-surface: #f7faf0;
-  --md-sys-color-surface-container-low: #f1f5ea;
-  --md-sys-color-surface-container: #ebefe4;
-  --md-sys-color-surface-container-high: #e5eade;
-  --md-sys-color-on-surface: #181d15;
-  --md-sys-color-on-surface-variant: #44483e;
-  --md-sys-color-outline: #74796c;
-  --md-sys-color-outline-variant: #c4c8ba;
-  --canvas-bg: #eef2e7;
-  --canvas-grid: rgba(24, 29, 21, 0.08);
-  --canvas-text: #2a3125;
-  --canvas-accent: #c8ff3c;
-  --canvas-select: #e65100;
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color-scheme: dark;
+  --game-bg: #0b0f17;
+  --game-panel: rgba(24, 28, 40, 0.78);
+  --game-panel-solid: #121620;
+  --game-panel-raised: #1a1f2b;
+  --game-line: rgba(255, 255, 255, 0.14);
+  --game-line-strong: rgba(255, 255, 255, 0.26);
+  --game-fg: #f5f7fa;
+  --game-muted: rgba(245, 247, 250, 0.64);
+  --game-yellow: #ffc83d;
+  --game-yellow-ink: #10160a;
+  --game-lime: #c8ff3c;
+  --game-danger: #ff8f7a;
+  --game-cut: 14px;
+  --font-display: "Barlow Condensed", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-}
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --md-sys-color-primary: #9ad751;
-    --md-sys-color-on-primary: #1d3700;
-    --md-sys-color-primary-container: #2c5000;
-    --md-sys-color-on-primary-container: #b5f46a;
-    --md-sys-color-secondary: #becbaf;
-    --md-sys-color-on-secondary: #293420;
-    --md-sys-color-secondary-container: #3f4a35;
-    --md-sys-color-on-secondary-container: #d9e7ca;
-    --md-sys-color-tertiary: #a0d0cb;
-    --md-sys-color-error: #ffb4ab;
-    --md-sys-color-on-error: #690005;
-    --md-sys-color-error-container: #93000a;
-    --md-sys-color-on-error-container: #ffdad6;
-    --md-sys-color-surface: #11150e;
-    --md-sys-color-surface-container-low: #191d15;
-    --md-sys-color-surface-container: #1d2119;
-    --md-sys-color-surface-container-high: #272c23;
-    --md-sys-color-on-surface: #e1e4d9;
-    --md-sys-color-on-surface-variant: #c4c8ba;
-    --md-sys-color-outline: #8e9286;
-    --md-sys-color-outline-variant: #44483e;
-    --canvas-bg: #161b12;
-    --canvas-grid: rgba(225, 228, 217, 0.08);
-    --canvas-text: #d7dccf;
-    --canvas-accent: #9ad751;
-    --canvas-select: #ffab40;
-  }
+  --md-sys-color-primary: #ffc83d;
+  --md-sys-color-on-primary: #10160a;
+  --md-sys-color-primary-container: rgba(255, 200, 61, 0.16);
+  --md-sys-color-on-primary-container: #ffc83d;
+  --md-sys-color-secondary: #c8ff3c;
+  --md-sys-color-on-secondary: #10160a;
+  --md-sys-color-secondary-container: rgba(255, 200, 61, 0.18);
+  --md-sys-color-on-secondary-container: #ffe9ad;
+  --md-sys-color-tertiary: #7fd7ff;
+  --md-sys-color-on-tertiary: #062230;
+  --md-sys-color-error: #ff8f7a;
+  --md-sys-color-on-error: #2c0b05;
+  --md-sys-color-error-container: rgba(255, 143, 122, 0.16);
+  --md-sys-color-on-error-container: #ffb4a2;
+  --md-sys-color-surface: #0f1117;
+  --md-sys-color-surface-container-low: #121620;
+  --md-sys-color-surface-container: #1a1f2b;
+  --md-sys-color-surface-container-high: #242b3a;
+  --md-sys-color-on-surface: #f5f7fa;
+  --md-sys-color-on-surface-variant: rgba(245, 247, 250, 0.64);
+  --md-sys-color-outline: rgba(255, 255, 255, 0.34);
+  --md-sys-color-outline-variant: rgba(255, 255, 255, 0.14);
+
+  --canvas-bg: #0b0f17;
+  --canvas-grid: rgba(255, 255, 255, 0.08);
+  --canvas-text: #d8dee9;
+  --canvas-accent: #ffc83d;
+  --canvas-select: #ffc83d;
 }
 
 *, *::before, *::after {
@@ -70,17 +57,34 @@ html, body {
   margin: 0;
   padding: 0;
   height: 100%;
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
+  background: var(--game-bg);
+  color: var(--game-fg);
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.4;
 }
 
+body {
+  background:
+    radial-gradient(900px 480px at 18% -10%, rgba(255, 200, 61, 0.10), transparent 62%),
+    radial-gradient(800px 420px at 100% 0%, rgba(200, 255, 60, 0.06), transparent 55%),
+    var(--game-bg);
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* ---------- Shell ---------- */
+
 .ed-shell {
   display: grid;
   grid-template-rows: auto 1fr;
   height: 100vh;
+  min-height: 100vh;
   overflow: hidden;
 }
 
@@ -89,30 +93,56 @@ html, body {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 14px;
-  background: var(--md-sys-color-surface-container);
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  gap: 10px 16px;
+  padding: 10px 16px;
+  background: linear-gradient(90deg, rgba(255, 200, 61, 0.13), transparent 46%), var(--game-panel-solid);
+  border-bottom: 1px solid var(--game-line);
 }
 
 .ed-brand {
   display: flex;
   align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ed-brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ed-eyebrow {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--game-yellow);
+  font: 700 0.72rem/1 var(--font-display);
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+}
+
+.ed-title-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
   gap: 10px;
   min-width: 0;
 }
 
 .ed-title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
+  font: 800 italic 1.7rem/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
   white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ed-saved {
   font-size: 12px;
-  color: var(--md-sys-color-on-surface-variant);
+  font-weight: 600;
+  color: var(--game-muted);
   white-space: nowrap;
 }
 
@@ -125,36 +155,38 @@ html, body {
 
 .ed-workspace {
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr) 300px;
+  grid-template-columns: 280px minmax(0, 1fr) 320px;
   min-height: 0;
   overflow: hidden;
 }
 
 .ed-panel {
-  background: var(--md-sys-color-surface-container-low);
+  background: linear-gradient(180deg, rgba(22, 27, 39, 0.94), rgba(15, 19, 27, 0.94));
   overflow-y: auto;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
 }
 
 .ed-panel-left {
-  border-right: 1px solid var(--md-sys-color-outline-variant);
+  border-right: 1px solid var(--game-line);
 }
 
 .ed-panel-right {
-  border-left: 1px solid var(--md-sys-color-outline-variant);
+  border-left: 1px solid var(--game-line);
 }
 
 .ed-section-title {
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 700;
+  margin: 0 0 8px;
+  color: var(--game-yellow);
+  font: 700 0.78rem/1 var(--font-display);
+  font-style: italic;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--md-sys-color-on-surface-variant);
+  letter-spacing: 0.16em;
 }
 
 .ed-palette {
@@ -176,20 +208,34 @@ html, body {
   margin-top: 6px;
 }
 
+.ed-piece-group > .ed-section-title {
+  margin-bottom: 2px;
+  color: var(--game-muted);
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+}
+
 .ed-piece-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 8px;
-  padding: 4px 6px;
-  background: var(--md-sys-color-surface);
+  padding: 5px 6px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  transition: background-color 0.15s ease;
+}
+
+.ed-piece-row:hover {
+  background: rgba(255, 255, 255, 0.09);
 }
 
 .ed-piece-row.is-selected {
-  border-color: var(--canvas-select);
-  background: var(--md-sys-color-secondary-container);
-  color: var(--md-sys-color-on-secondary-container);
+  background: rgba(255, 200, 61, 0.16);
+  border-color: rgba(255, 200, 61, 0.55);
+  box-shadow: inset 3px 0 0 var(--game-yellow);
+  color: #ffe9ad;
 }
 
 .ed-piece-select {
@@ -198,9 +244,7 @@ html, body {
   border: 0;
   background: transparent;
   color: inherit;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  font: 600 12px/1.2 var(--font-sans);
   text-align: left;
   padding: 4px 2px;
   cursor: pointer;
@@ -210,7 +254,8 @@ html, body {
 }
 
 .ed-piece-select:focus-visible {
-  outline: 2px solid var(--md-sys-color-primary);
+  outline: 2px solid var(--game-yellow);
+  outline-offset: 1px;
   border-radius: 4px;
 }
 
@@ -220,18 +265,19 @@ html, body {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--md-sys-color-on-surface-variant);
+  color: var(--game-muted);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0;
   font-size: 13px;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .ed-mini-btn:hover {
-  background: var(--md-sys-color-surface-container-high);
-  color: var(--md-sys-color-on-surface);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--game-fg);
 }
 
 .ed-mini-btn:disabled {
@@ -239,10 +285,12 @@ html, body {
   cursor: default;
 }
 
+/* ---------- Center canvases ---------- */
+
 .ed-center {
   display: grid;
   grid-template-rows: 1fr 220px;
-  gap: 8px;
+  gap: 10px;
   padding: 10px;
   min-width: 0;
   min-height: 0;
@@ -254,10 +302,10 @@ html, body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 12px;
   overflow: hidden;
   background: var(--canvas-bg);
+  box-shadow: inset 0 0 0 1px var(--game-line), 0 14px 34px rgba(0, 0, 0, 0.32);
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
 }
 
 .ed-canvas-head {
@@ -265,11 +313,14 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  background: var(--md-sys-color-surface-container);
-  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+  padding: 7px 12px;
+  color: var(--game-fg);
+  font: 700 0.82rem/1 var(--font-display);
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  background: linear-gradient(90deg, rgba(255, 200, 61, 0.10), transparent 60%), var(--game-panel-solid);
+  border-bottom: 1px solid var(--game-line);
 }
 
 .ed-canvas-tools {
@@ -279,9 +330,16 @@ html, body {
 }
 
 .ed-canvas-hint {
-  font-weight: 400;
-  color: var(--md-sys-color-on-surface-variant);
-  font-size: 11px;
+  flex: 1;
+  min-width: 0;
+  font: 500 11px/1.25 var(--font-sans);
+  font-style: normal;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--game-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ed-canvas {
@@ -298,55 +356,57 @@ html, body {
   cursor: grabbing;
 }
 
+/* ---------- Cards and inspector ---------- */
+
 .ed-card {
-  background: var(--md-sys-color-surface);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 12px;
-  padding: 10px;
+  background: var(--game-panel);
+  box-shadow: inset 0 0 0 1px var(--game-line);
+  clip-path: polygon(var(--game-cut) 0, 100% 0, 100% calc(100% - var(--game-cut)), calc(100% - var(--game-cut)) 100%, 0 100%, 0 var(--game-cut));
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
 }
 
 .ed-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 6px;
+  gap: 7px;
 }
 
 .ed-stat {
-  background: var(--md-sys-color-surface-container);
-  border-radius: 8px;
-  padding: 6px 8px;
+  background: rgba(255, 255, 255, 0.055);
+  clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
+  padding: 7px 9px;
 }
 
 .ed-stat-label {
-  font-size: 11px;
-  color: var(--md-sys-color-on-surface-variant);
+  color: var(--game-muted);
+  font: 700 0.62rem/1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
 }
 
 .ed-stat-val {
-  font-size: 15px;
-  font-weight: 800;
+  margin-top: 4px;
+  font: 800 italic 1.1rem/1 var(--font-display);
   font-variant-numeric: tabular-nums;
 }
 
 .ed-errors {
   margin: 0;
   padding: 8px 10px 8px 24px;
-  border-radius: 8px;
   background: var(--md-sys-color-error-container);
   color: var(--md-sys-color-on-error-container);
   font-size: 12px;
 }
 
 .ed-ok {
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--md-sys-color-primary-container);
-  color: var(--md-sys-color-on-primary-container);
+  padding: 7px 10px;
+  background: rgba(200, 255, 60, 0.12);
+  color: var(--game-lime);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .ed-field-grid {
@@ -370,18 +430,97 @@ html, body {
   cursor: pointer;
 }
 
+.ed-empty {
+  margin: 0;
+  color: var(--game-muted);
+  font-size: 12px;
+}
+
+/* ---------- Material controls ---------- */
+
+md-filled-button,
+md-filled-tonal-button,
+md-outlined-button,
+md-text-button {
+  --md-sys-typescale-label-large-font: var(--font-display);
+  --md-sys-typescale-label-large-weight: 800;
+  --md-sys-typescale-label-large-size: 0.95rem;
+  --md-sys-typescale-label-large-line-height: 1.1;
+  --md-filled-button-container-shape: 0;
+  --md-filled-tonal-button-container-shape: 0;
+  --md-outlined-button-container-shape: 0;
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+md-filled-button {
+  --md-filled-button-container-color: var(--game-yellow);
+  --md-filled-button-label-text-color: var(--game-yellow-ink);
+  --md-filled-button-hover-container-color: #ffd45f;
+}
+
+md-filled-tonal-button {
+  --md-filled-tonal-button-container-color: rgba(255, 255, 255, 0.075);
+  --md-filled-tonal-button-label-text-color: var(--game-fg);
+  --md-filled-tonal-button-hover-container-color: rgba(255, 200, 61, 0.22);
+  --md-filled-tonal-button-hover-label-text-color: var(--game-yellow);
+  --md-filled-tonal-button-container-height: 36px;
+}
+
+md-outlined-button {
+  --md-outlined-button-outline-color: var(--game-line-strong);
+  --md-outlined-button-label-text-color: var(--game-fg);
+  --md-outlined-button-hover-outline-color: var(--game-yellow);
+  --md-outlined-button-hover-label-text-color: var(--game-yellow);
+  --md-outlined-button-container-height: 36px;
+}
+
+md-text-button {
+  --md-text-button-label-text-color: var(--game-muted);
+  --md-text-button-hover-label-text-color: var(--game-yellow);
+  --md-text-button-container-height: 36px;
+}
+
 md-outlined-text-field,
 md-outlined-select {
   width: 100%;
   --md-outlined-field-top-space: 10px;
   --md-outlined-field-bottom-space: 10px;
+  --md-outlined-text-field-container-color: rgba(255, 255, 255, 0.04);
+  --md-outlined-text-field-input-text-color: var(--game-fg);
+  --md-outlined-text-field-label-text-color: var(--game-muted);
+  --md-outlined-text-field-hover-label-text-color: var(--game-fg);
+  --md-outlined-text-field-focus-label-text-color: var(--game-yellow);
+  --md-outlined-text-field-outline-color: var(--game-line-strong);
+  --md-outlined-text-field-hover-outline-color: var(--game-fg);
+  --md-outlined-text-field-focus-outline-color: var(--game-yellow);
+  --md-outlined-text-field-caret-color: var(--game-yellow);
+  --md-outlined-select-text-field-container-color: rgba(255, 255, 255, 0.04);
+  --md-outlined-select-text-field-input-text-color: var(--game-fg);
+  --md-outlined-select-text-field-label-text-color: var(--game-muted);
+  --md-outlined-select-text-field-outline-color: var(--game-line-strong);
+  --md-outlined-select-text-field-focus-outline-color: var(--game-yellow);
 }
+
+md-checkbox {
+  --md-checkbox-outline-color: var(--game-line-strong);
+  --md-checkbox-selected-container-color: var(--game-yellow);
+  --md-checkbox-selected-icon-color: var(--game-yellow-ink);
+}
+
+md-divider {
+  --md-divider-color: var(--game-line);
+}
+
+/* ---------- Dialogs ---------- */
 
 .ed-dialog-backdrop {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(0, 0, 0, 0.55);
+  background: rgba(4, 7, 12, 0.72);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -389,74 +528,94 @@ md-outlined-select {
 }
 
 .ed-dialog {
-  width: min(460px, 100%);
+  width: min(480px, 100%);
   max-height: 90vh;
   overflow-y: auto;
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: 16px;
-  padding: 16px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
   gap: 12px;
+  background: linear-gradient(155deg, rgba(22, 27, 39, 0.98), rgba(11, 15, 22, 0.98));
+  color: var(--game-fg);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55), inset 0 0 0 1px var(--game-line);
+  clip-path: polygon(20px 0, 100% 0, 100% calc(100% - 20px), calc(100% - 20px) 100%, 0 100%, 0 20px);
+}
+
+.ed-dialog h2 {
+  font-family: var(--font-display);
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
 }
 
 .ed-textarea {
   width: 100%;
   min-height: 200px;
+  padding: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--game-fg);
+  border: 1px solid var(--game-line-strong);
   font-family: var(--font-mono);
   font-size: 12px;
-  background: var(--md-sys-color-surface-container);
-  color: var(--md-sys-color-on-surface);
-  border: 1px solid var(--md-sys-color-outline);
-  border-radius: 8px;
-  padding: 8px;
+  resize: vertical;
+}
+
+.ed-textarea:focus {
+  outline: 2px solid var(--game-yellow);
+  outline-offset: 1px;
 }
 
 .ed-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }
 
-.ed-empty {
-  font-size: 12px;
-  color: var(--md-sys-color-on-surface-variant);
-  margin: 0;
-}
+/* ---------- Toast and small buttons ---------- */
 
 .ed-toast {
   position: fixed;
-  bottom: 16px;
+  bottom: 18px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 60;
-  background: var(--md-sys-color-on-surface);
-  color: var(--md-sys-color-surface);
-  padding: 8px 16px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
+  padding: 9px 18px;
+  background: var(--game-yellow);
+  color: var(--game-yellow-ink);
+  font: 800 italic 0.95rem/1.1 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
   pointer-events: none;
 }
 
-/* Native compact fallback controls inside canvas toolbars */
 .ed-tool-btn {
-  border: 1px solid var(--md-sys-color-outline-variant);
-  background: var(--md-sys-color-surface);
-  color: var(--md-sys-color-on-surface);
-  border-radius: 6px;
-  padding: 2px 8px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
+  padding: 3px 9px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--game-line);
+  color: var(--game-fg);
+  font: 800 italic 0.78rem/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   cursor: pointer;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .ed-tool-btn:hover {
-  background: var(--md-sys-color-surface-container-high);
+  background: var(--game-yellow);
+  color: var(--game-yellow-ink);
 }
+
+.ed-tool-btn:focus-visible,
+.ed-mini-btn:focus-visible {
+  outline: 2px solid var(--game-yellow);
+  outline-offset: 1px;
+}
+
+/* ---------- Responsive ---------- */
 
 @media (max-width: 960px) {
   .ed-shell {
@@ -471,7 +630,7 @@ md-outlined-select {
   .ed-panel-left,
   .ed-panel-right {
     border: 0;
-    border-top: 1px solid var(--md-sys-color-outline-variant);
+    border-top: 1px solid var(--game-line);
     overflow: visible;
   }
   .ed-center {
