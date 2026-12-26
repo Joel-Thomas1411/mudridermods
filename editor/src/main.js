@@ -5,6 +5,7 @@ import { LIMITS, SURFACES, courseLength } from '@recipe';
 import { el, mdButton, mdField, mdSelect, mdCheckbox, mdDivider } from './ui.js';
 import { createStore, gradeSpans } from './store.js';
 import { createViews } from './views.js';
+import { createViewport } from './viewport.js';
 import { createPublishing, clearParent } from './publish.js';
 
 const store = createStore();
@@ -42,7 +43,7 @@ const topbar = el(
     redoBtn,
     mdButton({ label: 'Quick start', variant: 'outlined', onClick: () => openQuickStart() }),
     mdButton({ label: 'Import / Export', variant: 'outlined', onClick: () => openJsonDialog() }),
-    mdButton({ label: 'Reset', variant: 'text', onClick: () => { if (confirm('Reset working draft to Hello Hill?')) { store.resetDefault(); clearParent(); views.fitAll(); toast('Reset to Hello Hill'); } } }),
+    mdButton({ label: 'Reset', variant: 'text', onClick: () => { if (confirm('Reset working draft to Hello Hill?')) { store.resetDefault(); clearParent(); fitAll(); toast('Reset to Hello Hill'); } } }),
     mdButton({ label: 'My levels', variant: 'outlined', onClick: () => publishing.myLevels() }),
     mdButton({ label: 'Publish', variant: 'outlined', onClick: () => publishing.publishDialog() }),
     mdButton({ label: 'Test Ride', variant: 'filled', onClick: handleTestRide }),
@@ -54,22 +55,56 @@ const rightPanel = el('aside', { class: 'ed-panel ed-panel-right', 'aria-label':
 
 const planCanvas = el('canvas', { class: 'ed-canvas', 'aria-label': 'Top-down plan view' });
 const elevCanvas = el('canvas', { class: 'ed-canvas', 'aria-label': 'Elevation profile view' });
+const viewportHost = el('div', { class: 'ed-viewport', 'aria-label': '3D course preview' });
+
+const tabButtons = [];
+function tabBtn(view, label) {
+  const btn = el('button', { type: 'button', class: 'ed-tool-btn ed-tab-btn', 'data-view': view, 'aria-pressed': 'false' }, label);
+  btn.addEventListener('click', () => setStageView(view));
+  tabButtons.push(btn);
+  return btn;
+}
+const followBtn = el('button', {
+  type: 'button',
+  class: 'ed-tool-btn',
+  'aria-pressed': 'false',
+  title: 'Keep the 3D camera on the selected piece',
+}, 'Follow');
+
+const view3dCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
+  el('div', { class: 'ed-canvas-head' },
+    el('span', {}, '3D viewport'),
+    el('span', { class: 'ed-canvas-hint' }, 'Drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · Click a marker to select'),
+    el('div', { class: 'ed-canvas-tools' },
+      tabBtn('3d', '3D'),
+      tabBtn('plan', 'Plan'),
+      el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Fit 3D view', onClick: () => viewport.fit() }, 'Fit'),
+      followBtn,
+    ),
+  ),
+  viewportHost,
+);
+
+const planCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
+  el('div', { class: 'ed-canvas-head' },
+    el('span', {}, 'Plan view (top-down)'),
+    el('span', { class: 'ed-canvas-hint' }, 'Tap to select · Drag empty to pan · Drag turn handles'),
+    el('div', { class: 'ed-canvas-tools' },
+      tabBtn('3d', '3D'),
+      tabBtn('plan', 'Plan'),
+      el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom plan in', onClick: () => views.zoomPlan(1.25) }, '+'),
+      el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom plan out', onClick: () => views.zoomPlan(0.8) }, '−'),
+      el('button', { type: 'button', class: 'ed-tool-btn', onClick: () => views.fitAll() }, 'Fit'),
+    ),
+  ),
+  planCanvas,
+);
+planCard.hidden = true;
 
 const centerPane = el(
   'main',
   { class: 'ed-center' },
-  el('section', { class: 'ed-canvas-card' },
-    el('div', { class: 'ed-canvas-head' },
-      el('span', {}, 'Plan view (top-down)'),
-      el('span', { class: 'ed-canvas-hint' }, 'Tap to select · Drag empty to pan · Drag turn handles'),
-      el('div', { class: 'ed-canvas-tools' },
-        el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom plan in', onClick: () => views.zoomPlan(1.25) }, '+'),
-        el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom plan out', onClick: () => views.zoomPlan(0.8) }, '−'),
-        el('button', { type: 'button', class: 'ed-tool-btn', onClick: () => views.fitAll() }, 'Fit'),
-      ),
-    ),
-    planCanvas,
-  ),
+  el('div', { class: 'ed-stage' }, view3dCard, planCard),
   el('section', { class: 'ed-canvas-card' },
     el('div', { class: 'ed-canvas-head' },
       el('span', {}, 'Elevation profile'),
@@ -86,6 +121,40 @@ const centerPane = el(
 app.append(el('div', { class: 'ed-shell' }, topbar, el('div', { class: 'ed-workspace' }, leftPanel, centerPane, rightPanel)));
 
 const views = createViews({ planCanvas, elevCanvas, store });
+const viewport = createViewport({ host: viewportHost, store });
+
+function fitAll() {
+  views.fitAll();
+  viewport.fit();
+}
+
+let stageView = '3d';
+let planShown = false;
+function setStageView(mode) {
+  stageView = mode;
+  view3dCard.hidden = mode !== '3d';
+  planCard.hidden = mode !== 'plan';
+  viewport.setActive(mode === '3d');
+  for (const btn of tabButtons) {
+    const on = btn.dataset.view === mode;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', String(on));
+  }
+  if (mode === 'plan') {
+    // The plan canvas had no size while hidden, so fit it the first time it is shown.
+    if (!planShown) { planShown = true; views.fitAll(); }
+    views.render();
+  }
+}
+
+let following = false;
+followBtn.addEventListener('click', () => {
+  following = !following;
+  followBtn.classList.toggle('is-active', following);
+  followBtn.setAttribute('aria-pressed', String(following));
+  viewport.setFollow(following);
+});
+setStageView('3d');
 
 // --- Left panel: palette + pieces list ---
 const paletteEl = el('div', { class: 'ed-palette' },
@@ -330,7 +399,7 @@ function renderAll(st) {
 
 store.subscribe(renderAll);
 renderAll(store.getState());
-views.fitAll();
+fitAll();
 
 // --- Dialogs ---
 function openDialog(title, bodyNodes) {
@@ -357,7 +426,7 @@ function openQuickStart() {
     mdField({ label: 'Number of turns', type: 'number', value: turns, min: 0, max: 12, step: 1, onChange: numCommit(v => { turns = v; }, true) }),
     el('div', { class: 'ed-dialog-actions' },
       mdButton({ label: 'Cancel', variant: 'text', onClick: close }),
-      mdButton({ label: 'Generate', variant: 'filled', onClick: () => { store.applyQuickStart({ length, steepness, turns, name }); clearParent(); views.fitAll(); close(); toast('Generated starter line'); } }),
+      mdButton({ label: 'Generate', variant: 'filled', onClick: () => { store.applyQuickStart({ length, steepness, turns, name }); clearParent(); fitAll(); close(); toast('Generated starter line'); } }),
     ),
   ]);
 }
@@ -382,7 +451,7 @@ function openJsonDialog() {
             return;
           }
           clearParent();
-          views.fitAll();
+          fitAll();
           close();
           toast('Recipe imported');
         } }),
@@ -400,7 +469,7 @@ function handleTestRide() {
   window.location.href = `/game/custom?draft=${encodeURIComponent(res.key)}`;
 }
 
-const publishing = createPublishing({ store, views, openDialog, toast });
+const publishing = createPublishing({ store, views: { ...views, fitAll }, openDialog, toast });
 publishing.remix();
 
 // Keyboard shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z)

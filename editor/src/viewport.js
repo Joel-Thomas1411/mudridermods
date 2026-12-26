@@ -1,0 +1,476 @@
+// 3D preview of the course, built with three.js.
+// Scene data comes from the same buildCourse() and buildGenericTerrain() output
+// that /game/custom uses (through @course-builder), so the editor never draws
+// a separate track ribbon from its own math.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildCourse, buildGenericTerrain } from '@course-builder';
+import { gradeSpans } from './store.js';
+
+const SURFACE_COLORS = {
+  dirt: 0x8d6e63,
+  hardpack: 0xa1887f,
+  rock: 0x78909c,
+  asphalt: 0x455a64,
+  concrete: 0x90a4ae,
+  cobble: 0x6d4c41,
+  piste: 0x5c9cd8,
+  powder: 0x81d4fa,
+  crud: 0x7986cb,
+  foam: 0xf06292,
+};
+const SELECT_COLOR = 0xffc83d;
+const BASE_HALF_WIDTH = 3;
+
+const smoothstep = (a, b, x) => {
+  if (b === a) return x >= b ? 1 : 0;
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+function safeBuild(recipe) {
+  try {
+    const track = buildCourse(recipe);
+    const terrain = buildGenericTerrain(track);
+    return { track, terrain };
+  } catch {
+    return null;
+  }
+}
+
+function disposeGroup(group) {
+  group.traverse(obj => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+      else obj.material.dispose();
+    }
+  });
+  group.clear();
+}
+
+function terrainGeometry(terrain) {
+  const { originX, originZ, cell, nx, nz, h } = terrain;
+  const positions = new Float32Array(nx * nz * 3);
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const idx = j * nx + i;
+      const o = idx * 3;
+      positions[o] = originX + i * cell;
+      positions[o + 1] = h[idx] / 10; // decimetres -> metres
+      positions[o + 2] = originZ + j * cell;
+    }
+  }
+  const indices = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  let k = 0;
+  for (let j = 0; j < nz - 1; j++) {
+    for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i;
+      const b = a + 1;
+      const c = a + nx;
+      const d = c + 1;
+      indices[k++] = a; indices[k++] = c; indices[k++] = b;
+      indices[k++] = b; indices[k++] = c; indices[k++] = d;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function halfWidthAt(track, i) {
+  let half = BASE_HALF_WIDTH;
+  for (const w of track.widths || []) {
+    if (i < w.from || i > w.to) continue;
+    const span = Math.max(1, w.to - w.from);
+    const ease = Math.min(w.ease ?? 0, span / 2);
+    const wIn = ease > 0 ? smoothstep(w.from, w.from + ease, i) : 1;
+    const wOut = ease > 0 ? 1 - smoothstep(w.to - ease, w.to, i) : 1;
+    const t = Math.min(wIn, wOut);
+    half = Math.max(half, BASE_HALF_WIDTH + (w.half - BASE_HALF_WIDTH) * t);
+  }
+  return half;
+}
+
+function surfaceAt(track, i) {
+  for (const s of track.surfaces || []) {
+    if (i >= s.from && i <= s.to) return s.kind;
+  }
+  return 'hardpack';
+}
+
+function trackGeometry(track) {
+  const n = track.x.length;
+  const positions = new Float32Array(n * 2 * 3);
+  const colors = new Float32Array(n * 2 * 3);
+  const color = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const iA = Math.max(0, i - 1);
+    const iB = Math.min(n - 1, i + 1);
+    let tx = track.x[iB] - track.x[iA];
+    let tz = track.z[iB] - track.z[iA];
+    const tl = Math.hypot(tx, tz) || 1;
+    tx /= tl; tz /= tl;
+    const nxv = tz;
+    const nzv = -tx;
+    const half = halfWidthAt(track, i);
+    const bank = ((track.bank?.[i] ?? 0) * Math.PI) / 180;
+    const lift = Math.sin(bank) * half;
+    const y = track.h[i] + 0.08;
+    const lx = track.x[i] + nxv * half;
+    const lz = track.z[i] + nzv * half;
+    const rx = track.x[i] - nxv * half;
+    const rz = track.z[i] - nzv * half;
+    positions.set([lx, y + lift, lz, rx, y - lift, rz], i * 6);
+    const kind = surfaceAt(track, i);
+    color.setHex(SURFACE_COLORS[kind] ?? SURFACE_COLORS.hardpack);
+    colors.set([color.r, color.g, color.b, color.r, color.g, color.b], i * 6);
+  }
+  const indices = [];
+  for (let i = 0; i < n - 1; i++) {
+    const a = i * 2;
+    const b = a + 1;
+    const c = a + 2;
+    const d = a + 3;
+    indices.push(a, b, c, c, b, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Metres along the course for a piece, used to place its marker / selection ring.
+function pieceMidpoint(recipe, track, selection) {
+  if (!selection) return null;
+  const { kind, index } = selection;
+  const item = recipe[kind]?.[index];
+  if (!item) return null;
+  const n = track.x.length;
+  const clampS = s => Math.max(0, Math.min(n - 1, Math.round(s)));
+  if (kind === 'grades') {
+    const sp = gradeSpans(recipe)[index];
+    return sp ? clampS((sp.start + sp.end) / 2) : null;
+  }
+  if (kind === 'turns') return clampS(item.at + item.len / 2);
+  if (kind === 'jumps') return clampS(item.at + item.up + item.table / 2);
+  if (kind === 'widths' || kind === 'surfaces') return clampS((item.from + item.to) / 2);
+  return null;
+}
+
+function worldPoint(track, s) {
+  const i = Math.max(0, Math.min(track.x.length - 1, Math.round(s)));
+  return new THREE.Vector3(track.x[i], track.h[i] + 0.3, track.z[i]);
+}
+
+export function createViewport({ host, store }) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  host.append(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x0b0f17);
+  scene.fog = new THREE.Fog(0x0b0f17, 900, 2600);
+
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.5, 8000);
+  camera.position.set(-60, 60, 90);
+
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.09;
+  controls.screenSpacePanning = true;
+  controls.maxPolarAngle = Math.PI * 0.49;
+  controls.minDistance = 6;
+  controls.maxDistance = 4000;
+
+  const hemi = new THREE.HemisphereLight(0xcfe0ff, 0x26331d, 1.15);
+  scene.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  sun.position.set(120, 260, 80);
+  scene.add(sun);
+
+  const courseGroup = new THREE.Group();
+  scene.add(courseGroup);
+
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  let pickables = [];
+  let track = null;
+  let recipe = null;
+  let selectionRing = null;
+  let markerRadius = 2;
+  let fitted = false;
+  let active = true;
+  let follow = false;
+  let raf = 0;
+  let downAt = null;
+  let lastW = 0;
+  let lastH = 0;
+
+  let statusEl = null;
+  function showStatus(msg) {
+    if (msg && !statusEl) {
+      statusEl = document.createElement('div');
+      statusEl.className = 'ed-viewport-msg';
+      host.append(statusEl);
+    }
+    if (statusEl) {
+      statusEl.textContent = msg || '';
+      statusEl.hidden = !msg;
+    }
+  }
+
+  function makeMarker(geo, color, x, y, z, meta) {
+    const mat = new THREE.MeshBasicMaterial({ color });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.userData = meta;
+    courseGroup.add(mesh);
+    if (meta.kind) pickables.push(mesh);
+    return mesh;
+  }
+
+  function buildCourseObjects() {
+    disposeGroup(courseGroup);
+    pickables = [];
+    selectionRing = null;
+    track = null;
+    recipe = null;
+
+    const { recipe: rec } = store.getState();
+    const built = safeBuild(rec);
+    if (!built || !built.track.x.length) {
+      showStatus('Fix recipe errors to preview the course.');
+      return;
+    }
+    showStatus('');
+    track = built.track;
+    recipe = rec;
+    const { terrain } = built;
+
+    // Terrain from buildGenericTerrain, same heightmap the game uses.
+    const terrainMat = new THREE.MeshStandardMaterial({ color: 0x3c5a35, roughness: 1, metalness: 0 });
+    const terrainMesh = new THREE.Mesh(terrainGeometry(terrain), terrainMat);
+    terrainMesh.name = 'terrain';
+    courseGroup.add(terrainMesh);
+
+    // Track ribbon from buildCourse output (x, z, h, bank, widths, surfaces).
+    const trackMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.95,
+      metalness: 0,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    const trackMesh = new THREE.Mesh(trackGeometry(track), trackMat);
+    trackMesh.name = 'track';
+    courseGroup.add(trackMesh);
+
+    // Size markers relative to the course so they stay visible from afar.
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    for (let i = 0; i < track.x.length; i++) {
+      minX = Math.min(minX, track.x[i]); maxX = Math.max(maxX, track.x[i]);
+      minZ = Math.min(minZ, track.z[i]); maxZ = Math.max(maxZ, track.z[i]);
+    }
+    const span = Math.max(maxX - minX, maxZ - minZ, 60);
+    markerRadius = Math.max(1.5, Math.min(9, span * 0.011));
+    const r = markerRadius;
+
+    // Start and finish markers.
+    const poleGeo = new THREE.CylinderGeometry(r * 0.1, r * 0.1, r * 5, 8);
+    const endGeo = new THREE.SphereGeometry(r * 0.5, 12, 10);
+    const s0 = worldPoint(track, 0);
+    makeMarker(poleGeo, 0x35d07f, s0.x, s0.y + r * 2.5, s0.z, { kind: 'grades', index: 0 });
+    makeMarker(endGeo, 0x35d07f, s0.x, s0.y + r * 5.4, s0.z, { kind: 'grades', index: 0 });
+    const lastGrade = (recipe.grades?.length ?? 1) - 1;
+    const sN = worldPoint(track, track.x.length - 1);
+    makeMarker(poleGeo, 0xff5a5a, sN.x, sN.y + r * 2.5, sN.z, { kind: 'grades', index: lastGrade });
+    makeMarker(endGeo, 0xff5a5a, sN.x, sN.y + r * 5.4, sN.z, { kind: 'grades', index: lastGrade });
+
+    // Turn markers (cone) and jump markers (box).
+    const turnGeo = new THREE.ConeGeometry(r * 0.6, r * 1.8, 12);
+    (recipe.turns || []).forEach((t, idx) => {
+      const p = worldPoint(track, t.at + t.len / 2);
+      const color = t.kind === 'off' ? 0xab47bc : t.kind === 'flat' ? 0x90a4ae : 0x4caf50;
+      makeMarker(turnGeo, color, p.x, p.y + r * 0.9, p.z, { kind: 'turns', index: idx });
+    });
+    const jumpGeo = new THREE.BoxGeometry(r * 1.4, r * 1.4, r * 1.4);
+    (recipe.jumps || []).forEach((j, idx) => {
+      const p = worldPoint(track, j.at + j.up + j.table / 2);
+      const color = j.kind === 'table' ? 0xffb300 : 0x26c6da;
+      const m = makeMarker(jumpGeo, color, p.x, p.y + r * 0.9 + j.height * 0.5, p.z, { kind: 'jumps', index: idx });
+      m.rotation.y = Math.PI / 4;
+    });
+
+    // Highlight ring geometry for the selected piece.
+    selectionRing = new THREE.Mesh(
+      new THREE.RingGeometry(r * 1.7, r * 2.5, 32),
+      new THREE.MeshBasicMaterial({ color: SELECT_COLOR, side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+    );
+    selectionRing.rotation.x = -Math.PI / 2;
+    selectionRing.visible = false;
+    courseGroup.add(selectionRing);
+
+    updateSelection();
+    if (!fitted) fit();
+  }
+
+  function updateSelection() {
+    const { recipe: rec, selection } = store.getState();
+    if (!track || !selectionRing) return;
+    for (const m of pickables) {
+      const isSel = selection && m.userData.kind === selection.kind && m.userData.index === selection.index;
+      m.scale.setScalar(isSel ? 1.35 : 1);
+    }
+    const s = pieceMidpoint(rec, track, selection);
+    if (s === null) {
+      selectionRing.visible = false;
+      return;
+    }
+    const p = worldPoint(track, s);
+    selectionRing.position.set(p.x, p.y + 0.15, p.z);
+    selectionRing.visible = true;
+  }
+
+  function resize() {
+    const rect = host.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width));
+    const h = Math.max(1, Math.round(rect.height));
+    if (w === lastW && h === lastH) return;
+    lastW = w;
+    lastH = h;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  function render() {
+    if (!active) return;
+    resize();
+    controls.update();
+    renderer.render(scene, camera);
+  }
+
+  function fit() {
+    if (!track || !track.x.length) return;
+    let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity, minH = Infinity, maxH = -Infinity;
+    for (let i = 0; i < track.x.length; i++) {
+      minX = Math.min(minX, track.x[i]); maxX = Math.max(maxX, track.x[i]);
+      minZ = Math.min(minZ, track.z[i]); maxZ = Math.max(maxZ, track.z[i]);
+      minH = Math.min(minH, track.h[i]); maxH = Math.max(maxH, track.h[i]);
+    }
+    const center = new THREE.Vector3((minX + maxX) / 2, (minH + maxH) / 2, (minZ + maxZ) / 2);
+    const spanX = Math.max(20, maxX - minX);
+    const spanZ = Math.max(20, maxZ - minZ);
+    const radius = Math.max(spanX, spanZ, (maxH - minH) * 2) * 0.62;
+    const fov = (camera.fov * Math.PI) / 180;
+    const dist = Math.max(40, (radius / Math.tan(fov / 2)) * 1.15);
+    const az = -0.65;
+    const el = 0.55;
+    camera.position.set(
+      center.x + Math.sin(az) * Math.cos(el) * dist,
+      center.y + Math.sin(el) * dist,
+      center.z + Math.cos(az) * Math.cos(el) * dist,
+    );
+    controls.target.copy(center);
+    controls.update();
+    fitted = true;
+    render();
+  }
+
+  function loop() {
+    raf = 0;
+    if (!active || document.hidden) return;
+    if (follow && track) {
+      const { recipe: rec, selection } = store.getState();
+      const s = pieceMidpoint(rec, track, selection);
+      if (s !== null) {
+        const want = worldPoint(track, s);
+        const delta = want.clone().sub(controls.target).multiplyScalar(0.14);
+        controls.target.add(delta);
+        camera.position.add(delta);
+      }
+    }
+    render();
+    raf = requestAnimationFrame(loop);
+  }
+
+  function startLoop() {
+    if (!raf && active) raf = requestAnimationFrame(loop);
+  }
+
+  // Orbit controls use left-drag; right-drag / shift-drag pans; wheel zooms.
+  controls.addEventListener('change', () => { if (active) renderer.render(scene, camera); });
+
+  // Click (no drag) on a marker selects that piece.
+  renderer.domElement.addEventListener('pointerdown', e => {
+    downAt = { x: e.clientX, y: e.clientY };
+  });
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) { downAt = null; return; }
+    downAt = null;
+    if (!pickables.length) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(pickables, false);
+    if (hits.length) {
+      const { kind, index } = hits[0].object.userData;
+      store.select({ kind, index });
+    }
+  });
+
+  const ro = new ResizeObserver(() => {
+    if (!active) return;
+    resize();
+    render();
+  });
+  ro.observe(host);
+
+  let prevRecipe = store.getState().recipe;
+  let prevSelection = store.getState().selection;
+  store.subscribe(st => {
+    if (st.recipe !== prevRecipe) {
+      prevRecipe = st.recipe;
+      prevSelection = st.selection;
+      buildCourseObjects();
+      startLoop();
+      return;
+    }
+    if (st.selection !== prevSelection) {
+      prevSelection = st.selection;
+      updateSelection();
+    }
+  });
+
+  buildCourseObjects();
+  startLoop();
+
+  return {
+    fit,
+    render,
+    setActive: on => {
+      active = !!on;
+      if (active) {
+        resize();
+        render();
+        startLoop();
+      } else if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    },
+    setFollow: on => {
+      follow = !!on;
+      if (follow) startLoop();
+    },
+  };
+}
