@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildCourse, buildGenericTerrain } from '@course-builder';
-import { gradeSpans } from './store.js';
+import { gradeSpans, piecePlacement, pieceExtent } from './store.js';
 import { el, mdButton, mdIconButton } from './ui.js';
 
 const SURFACE_COLORS = {
@@ -202,6 +202,11 @@ export function createViewport({ host, store, onPropsChange }) {
   // 3D props (dropped .glb files) live in their own group, outside the recipe.
   const propsGroup = new THREE.Group();
   scene.add(propsGroup);
+  // Ghost preview for pieces dragged from the palette or moved along the track.
+  const ghostGroup = new THREE.Group();
+  scene.add(ghostGroup);
+  let ghostKey = '';
+  let draggingPiece = null;
   let groundTargets = [];
   let propCounter = 0;
   let selectedProp = null;
@@ -225,6 +230,7 @@ export function createViewport({ host, store, onPropsChange }) {
   // --- Viewport overlays (drop hint, drop mask, selected prop toolbar) ---
   const HINT_TEXT = 'Drag a model from the Models sidebar into the viewport';
   const MODEL_MIME = 'application/x-mr-model';
+  const PIECE_MIME = 'application/x-mr-piece';
   const dropHint = el('div', { class: 'ed-viewport-hint' }, HINT_TEXT);
   const dropMask = el('div', { class: 'ed-drop-mask' }, 'Release to add the 3D prop');
   const propName = el('span', { class: 'ed-prop-name' });
@@ -440,6 +446,7 @@ export function createViewport({ host, store, onPropsChange }) {
   // --- 3D props from dropped .glb / .gltf files (editor only, outside the recipe) ---
   const propLoader = new GLTFLoader();
   let propDrag = null;
+  let markerDrag = null;
   let suppressMarkerClick = false;
   let hintTimer = 0;
 
@@ -461,6 +468,74 @@ export function createViewport({ host, store, onPropsChange }) {
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects(groundTargets, false);
     return hits.length ? hits[0].point : null;
+  }
+
+  function snapToTrack(point) {
+    if (!track || !track.x.length || !point) return 0;
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < track.x.length; i++) {
+      const dx = track.x[i] - point.x;
+      const dz = track.z[i] - point.z;
+      const d = dx * dx + dz * dz;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
+  // Show a translucent strip over the track from `at` to `at + span` (whole metres).
+  function showGhost(kind, at, span) {
+    if (!track || !track.x.length) return;
+    const n = track.x.length;
+    const s0 = Math.max(0, Math.min(n - 1, Math.round(at)));
+    const s1 = Math.max(s0, Math.min(n - 1, Math.round(at + Math.max(0, span || 0))));
+    const key = `${kind}|${s0}|${s1}|${n}`;
+    if (ghostKey === key) return;
+    ghostKey = key;
+    disposeGroup(ghostGroup);
+    if (s1 > s0) {
+      const count = s1 - s0 + 1;
+      const pos = new Float32Array(count * 2 * 3);
+      const half = kind === 'width' ? 5.5 : 3.2;
+      for (let j = 0; j < count; j++) {
+        const i = s0 + j;
+        const iA = Math.max(0, i - 1);
+        const iB = Math.min(n - 1, i + 1);
+        let tx = track.x[iB] - track.x[iA];
+        let tz = track.z[iB] - track.z[iA];
+        const tl = Math.hypot(tx, tz) || 1;
+        tx /= tl; tz /= tl;
+        const nxv = tz, nzv = -tx;
+        const y = track.h[i] + 0.4;
+        pos.set([track.x[i] + nxv * half, y, track.z[i] + nzv * half, track.x[i] - nxv * half, y, track.z[i] - nzv * half], j * 6);
+      }
+      const idx = [];
+      for (let j = 0; j < count - 1; j++) {
+        const a = j * 2;
+        idx.push(a, a + 1, a + 2, a + 2, a + 1, a + 3);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setIndex(idx);
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.68, depthWrite: false, side: THREE.DoubleSide });
+      ghostGroup.add(new THREE.Mesh(geo, mat));
+    }
+    const p0 = worldPoint(track, s0);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(markerRadius * 1.3, markerRadius * 1.9, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffc83d, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(p0.x, p0.y + 0.25, p0.z);
+    ghostGroup.add(ring);
+    refresh();
+  }
+
+  function hideGhost() {
+    if (!ghostKey && !ghostGroup.children.length) return;
+    ghostKey = '';
+    disposeGroup(ghostGroup);
+    refresh();
   }
 
   function selectProp(prop) {
@@ -496,13 +571,17 @@ export function createViewport({ host, store, onPropsChange }) {
     notifyProps();
   }
 
-  function removeProp(prop) {
-    if (!prop) return;
+  function detachProp(prop) {
     disposeGroup(prop.group);
     propsGroup.remove(prop.group);
     const idx = props.indexOf(prop);
     if (idx >= 0) props.splice(idx, 1);
     if (selectedProp === prop) selectProp(null);
+  }
+
+  function removeProp(prop) {
+    if (!prop) return;
+    detachProp(prop);
     refresh();
     notifyProps();
   }
@@ -588,6 +667,9 @@ export function createViewport({ host, store, onPropsChange }) {
     holder.add(normaliseModel(gltf.scene));
     const pos = Array.isArray(position) ? position : [0, 0, 0];
     holder.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+    const sc = Number(opts.scale);
+    if (Number.isFinite(sc) && sc > 0) holder.scale.setScalar(Math.max(0.2, Math.min(5, sc)));
+    holder.rotation.y = Number(opts.rotationY) || 0;
     holder.userData.propId = ++propCounter;
     propsGroup.add(holder);
     const prop = { id: propCounter, name, src, group: holder };
@@ -600,6 +682,7 @@ export function createViewport({ host, store, onPropsChange }) {
   }
 
   const hasModel = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes(MODEL_MIME));
+  const hasPiece = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes(PIECE_MIME));
   async function addModelFromUrl(url, name, src, clientX, clientY) {
     try {
       const res = await fetch(url);
@@ -613,15 +696,48 @@ export function createViewport({ host, store, onPropsChange }) {
   }
 
   host.addEventListener('dragover', e => {
+    if (hasPiece(e)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      host.classList.add('is-dragover', 'is-piece-drag');
+      dropMask.textContent = 'Release to place the piece on the track';
+      const kind = draggingPiece || 'turn-berm';
+      const hit = groundPoint(e.clientX, e.clientY);
+      if (hit) {
+        const place = piecePlacement(kind, snapToTrack(hit), store.getState().recipe);
+        showGhost(kind, place.at, place.span);
+      }
+      return;
+    }
     if (!hasModel(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     host.classList.add('is-dragover');
+    host.classList.remove('is-piece-drag');
+    dropMask.textContent = 'Release to add the 3D prop';
   });
   host.addEventListener('dragleave', e => {
-    if (!host.contains(e.relatedTarget)) host.classList.remove('is-dragover');
+    if (!host.contains(e.relatedTarget)) {
+      host.classList.remove('is-dragover', 'is-piece-drag');
+      hideGhost();
+    }
   });
   host.addEventListener('drop', async e => {
+    if (hasPiece(e)) {
+      e.preventDefault();
+      e.stopPropagation();
+      host.classList.remove('is-dragover', 'is-piece-drag');
+      hideGhost();
+      let payload = null;
+      try { payload = JSON.parse(e.dataTransfer.getData(PIECE_MIME)); } catch { payload = null; }
+      const kind = payload && typeof payload.kind === 'string' ? payload.kind : draggingPiece;
+      const hit = groundPoint(e.clientX, e.clientY);
+      if (!kind || !hit) { flashHint('Drop the piece on the track'); return; }
+      const placed = store.addPieceAt(kind, snapToTrack(hit));
+      flashHint(placed ? 'Piece placed — drag its marker to move it' : 'That piece does not fit there');
+      draggingPiece = null;
+      return;
+    }
     if (!hasModel(e)) return;
     e.preventDefault();
     host.classList.remove('is-dragover');
@@ -653,15 +769,37 @@ export function createViewport({ host, store, onPropsChange }) {
   });
 
   // Capture phase on the host runs before OrbitControls sees the pointerdown on the canvas.
+  // A drag on a placed prop moves the prop. A drag on a piece marker moves the piece
+  // along the track, snapped to whole metres and checked with validateRecipe.
   host.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || !props.length || e.target !== renderer.domElement) return;
-    const hit = propPick(e.clientX, e.clientY);
-    if (!hit) return;
+    if (e.button !== 0 || e.target !== renderer.domElement) return;
+    if (props.length) {
+      const hit = propPick(e.clientX, e.clientY);
+      if (hit) {
+        suppressMarkerClick = true;
+        propDrag = { prop: hit, startX: e.clientX, startY: e.clientY, moved: false };
+        controls.enabled = false;
+        selectProp(hit);
+        refresh();
+        return;
+      }
+    }
+    if (!pickables.length || !track) return;
+    const marker = markerPick(e.clientX, e.clientY);
+    if (!marker) return;
+    const { kind, index } = marker.userData;
+    const item = store.getState().recipe[kind]?.[index];
+    const extent = pieceExtent(kind, item);
     suppressMarkerClick = true;
-    propDrag = { prop: hit, startX: e.clientX, startY: e.clientY, moved: false };
     controls.enabled = false;
-    selectProp(hit);
-    refresh();
+    selectProp(null);
+    if (!extent) {
+      markerDrag = { kind, index, startX: e.clientX, startY: e.clientY, moved: false, selectOnly: true };
+      return;
+    }
+    const hitPoint = groundPoint(e.clientX, e.clientY);
+    const grabS = hitPoint ? snapToTrack(hitPoint) : extent.at;
+    markerDrag = { kind, index, startX: e.clientX, startY: e.clientY, moved: false, grabOffset: grabS - extent.at };
   }, true);
 
   function propPick(clientX, clientY) {
@@ -674,7 +812,29 @@ export function createViewport({ host, store, onPropsChange }) {
     return propFromObject(hits[0].object);
   }
 
+  function markerPick(clientX, clientY) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(pickables, false);
+    return hits.length ? hits[0].object : null;
+  }
+
   window.addEventListener('pointermove', e => {
+    if (markerDrag) {
+      if (Math.hypot(e.clientX - markerDrag.startX, e.clientY - markerDrag.startY) > 4) markerDrag.moved = true;
+      if (!markerDrag.moved || markerDrag.selectOnly) return;
+      const hit = groundPoint(e.clientX, e.clientY);
+      if (!hit) return;
+      const at = snapToTrack(hit) - markerDrag.grabOffset;
+      if (!markerDrag.began) { store.beginGesture(); markerDrag.began = true; }
+      store.movePieceTo(markerDrag.kind, markerDrag.index, at);
+      const st = store.getState();
+      const ext = pieceExtent(markerDrag.kind, st.recipe[markerDrag.kind]?.[markerDrag.index]);
+      if (ext) showGhost(markerDrag.kind, ext.at, ext.span);
+      return;
+    }
     if (!propDrag) return;
     if (Math.hypot(e.clientX - propDrag.startX, e.clientY - propDrag.startY) > 3) propDrag.moved = true;
     if (!propDrag.moved) return;
@@ -687,6 +847,16 @@ export function createViewport({ host, store, onPropsChange }) {
   });
 
   window.addEventListener('pointerup', () => {
+    if (markerDrag) {
+      const d = markerDrag;
+      markerDrag = null;
+      controls.enabled = true;
+      suppressMarkerClick = false;
+      hideGhost();
+      if (!d.moved) store.select({ kind: d.kind, index: d.index });
+      refresh();
+      return;
+    }
     if (!propDrag) return;
     propDrag = null;
     controls.enabled = true;
@@ -721,11 +891,34 @@ export function createViewport({ host, store, onPropsChange }) {
   buildCourseObjects();
   startLoop();
 
+  function endPieceDrag() {
+    draggingPiece = null;
+    host.classList.remove('is-dragover', 'is-piece-drag');
+    hideGhost();
+  }
+
+  // Replace placed props, e.g. when a published level or draft is loaded.
+  async function replaceProps(list) {
+    for (const p of [...props]) detachProp(p);
+    selectProp(null);
+    for (const rec of Array.isArray(list) ? list : []) {
+      if (!rec || typeof rec.src !== 'string') continue;
+      const name = typeof rec.name === 'string' && rec.name ? rec.name : (rec.src.split('/').pop() || 'model.glb');
+      await addModelAtWorld(rec.src, name, rec.src, rec.position, { silent: true, scale: rec.scale, rotationY: rec.rotationY });
+    }
+    refresh();
+    notifyProps();
+  }
+
   return {
     fit,
     render,
     addModel: (url, name, src) => addModelFromUrl(url, name, src),
     addModelAtWorld: (url, name, src, position, opts) => addModelAtWorld(url, name, src, position, opts),
+    beginPieceDrag: kind => { draggingPiece = kind; },
+    endPieceDrag,
+    loadProps: replaceProps,
+    clearProps: () => replaceProps([]),
     propCount: () => props.length,
     getProps: () => props.map(p => ({
       name: p.name,

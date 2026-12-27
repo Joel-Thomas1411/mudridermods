@@ -210,6 +210,14 @@ textarea {
   height: 18px;
 }
 
+.ed-palette md-filled-tonal-button[draggable="true"] {
+  cursor: grab;
+}
+
+.ed-palette md-filled-tonal-button.is-dragging {
+  opacity: 0.45;
+}
+
 /* ---------- Left panel: Models / Pieces tabs and model library ---------- */
 
 .ed-panel-left md-tabs {
@@ -680,6 +688,13 @@ md-filled-tonal-icon-button {
   display: flex;
 }
 
+.ed-viewport.is-piece-drag .ed-drop-mask {
+  align-items: flex-start;
+  padding-top: 58px;
+  background: transparent;
+  border-color: transparent;
+}
+
 .ed-prop-bar {
   position: absolute;
   left: 50%;
@@ -697,6 +712,30 @@ md-filled-tonal-icon-button {
 
 .ed-prop-bar[hidden] {
   display: none;
+}
+
+.ed-piece-bar {
+  position: absolute;
+  left: 12px;
+  top: 44px;
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 24px);
+  padding: 5px 8px;
+  background: var(--game-panel-solid);
+  box-shadow: inset 0 0 0 1px var(--game-line-strong), 0 10px 24px rgba(0, 0, 0, 0.4);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+.ed-piece-bar[hidden] {
+  display: none;
+}
+
+.ed-piece-bar md-outlined-button {
+  --md-outlined-button-container-height: 30px;
+  flex: none;
 }
 
 .ed-prop-name {

@@ -12,14 +12,14 @@ To add a model:
 2. Run `npm run editor:build` (or restart `npm run editor:dev`) so the editor picks it up.
 3. The file appears under **Models → Props** with a preview image. No other code change is needed.
 
-Trail models in this folder show under **Trail models** when their file name is `ramp`.
-Any other name goes under **Props**.
+Trail models in this folder show under **Trail models** when their file name is one of
+`ramp`, `kicker`, `big-kicker`, `berm`, `stairs` or `house`. Any other name goes under **Props**.
 
 Current models: `ramp`, `kicker`, `big-kicker`, `berm`, `stairs`, `house`,
 `tree`, `pine`, `rock`, `big-rock`, `bush`, `grass`, `logs`, `trail-sign`,
 `ladder`, `deck`, `post`, `bucket`, `stones`.
 
-## Collisions (official game draft / Test Ride)
+## Collisions (drafts, Test Ride and published levels)
 `site/game/community/propCollisions.js` reads the model size and adds collisions:
 - Rideable surfaces: `ramp`, `kicker`, `big-kicker`, `stairs`, `berm` raise the
   ground under the rider so the bike rolls over them and launches.
@@ -32,3 +32,9 @@ The game serves the same files at `/game/props/<file>.glb`.
 Models placed in the editor are saved for the draft (`mr-editor-props:<draft key>`).
 The official `/game/custom` page loads them into the game scene for the **Official**
 preview and **Test Ride**. They are not part of the recipe JSON.
+
+Published levels carry their sidebar models too. Publish sends a separate `props`
+list (outside the recipe); the Worker stores it in the `levels.props` column and
+`GET /api/levels/<id>` returns it as `props`. Existing databases need one migration:
+`npx wrangler d1 execute mudrider-leaderboard --remote --file scripts/local-dev/migrations/001-level-props.sql`.
+Levels published without sidebar models still work before the migration.

@@ -1,4 +1,4 @@
-// Collisions for editor sidebar models in the official game page (draft / Test Ride).
+// Collisions for editor sidebar models in the official game page (drafts, Test Ride and published levels).
 //
 // The official physics engine already supports two hooks on the track object:
 //   track.solidAt(x, y, z)  -> true means a solid hit (the rider crashes with "impact")

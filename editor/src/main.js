@@ -46,7 +46,7 @@ const topbar = el(
     redoBtn,
     mdButton({ label: 'Quick start', variant: 'outlined', onClick: () => openQuickStart() }),
     mdButton({ label: 'Import / Export', variant: 'outlined', onClick: () => openJsonDialog() }),
-    mdButton({ label: 'Reset', variant: 'text', onClick: () => { if (confirm('Reset working draft to Hello Hill?')) { store.resetDefault(); clearParent(); fitAll(); toast('Reset to Hello Hill'); } } }),
+    mdButton({ label: 'Reset', variant: 'text', onClick: () => { if (confirm('Reset working draft to Hello Hill?')) { store.resetDefault(); viewport.clearProps(); clearParent(); fitAll(); toast('Reset to Hello Hill'); } } }),
     mdButton({ label: 'My levels', variant: 'outlined', onClick: () => publishing.myLevels() }),
     mdButton({ label: 'Publish', variant: 'outlined', onClick: () => publishing.publishDialog() }),
     mdButton({ label: 'Test Ride', variant: 'filled', onClick: handleTestRide }),
@@ -78,7 +78,7 @@ const followBtn = el('button', {
 const view3dCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
   el('div', { class: 'ed-canvas-head' },
     el('span', {}, '3D viewport'),
-    el('span', { class: 'ed-canvas-hint' }, 'Drag a model from the Models sidebar into the view · Drag to orbit · Right-drag pans · Scroll zooms'),
+    el('span', { class: 'ed-canvas-hint' }, 'Drag a model or piece into the view · Drag a piece marker along the track to move it · Drag to orbit · Right-drag pans · Scroll zooms'),
     el('div', { class: 'ed-canvas-tools' },
       tabBtn('3d', '3D'),
       tabBtn('official', 'Official'),
@@ -121,10 +121,17 @@ const planCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
 );
 planCard.hidden = true;
 
+// Floating toolbar for the selected recipe piece (Delete / Duplicate).
+const pieceBarName = el('span', { class: 'ed-prop-name' });
+const pieceDupBtn = mdButton({ label: 'Duplicate', variant: 'outlined', onClick: () => { const s = store.getState().selection; if (s) store.duplicatePiece(s.kind, s.index); } });
+const pieceDelBtn = mdButton({ label: 'Delete', variant: 'outlined', icon: 'trash', onClick: () => { const s = store.getState().selection; if (s) store.deletePiece(s.kind, s.index); } });
+const pieceBar = el('div', { class: 'ed-piece-bar', role: 'toolbar', 'aria-label': 'Selected piece actions' }, pieceBarName, pieceDupBtn, pieceDelBtn);
+pieceBar.hidden = true;
+
 const centerPane = el(
   'main',
   { class: 'ed-center' },
-  el('div', { class: 'ed-stage' }, view3dCard, officialCard, planCard),
+  el('div', { class: 'ed-stage' }, view3dCard, officialCard, planCard, pieceBar),
   el('section', { class: 'ed-canvas-card' },
     el('div', { class: 'ed-canvas-head' },
       el('span', {}, 'Elevation profile'),
@@ -193,15 +200,35 @@ followBtn.addEventListener('click', () => {
 setStageView('3d');
 
 // --- Left panel: palette + pieces list ---
+// Click a palette item to add it at the default spot, or drag it onto the 3D
+// view to place it where you drop it, snapped to whole metres along the track.
+function paletteItem(kind, label, icon) {
+  const btn = mdButton({ label, variant: 'tonal', icon, onClick: () => store.addPiece(kind) });
+  btn.setAttribute('draggable', 'true');
+  btn.title = `Click to add, or drag onto the track to place ${label.toLowerCase()}`;
+  btn.addEventListener('dragstart', e => {
+    if (!e.dataTransfer) return;
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('application/x-mr-piece', JSON.stringify({ kind }));
+    e.dataTransfer.setData('text/plain', label);
+    btn.classList.add('is-dragging');
+    viewport.beginPieceDrag(kind);
+  });
+  btn.addEventListener('dragend', () => {
+    btn.classList.remove('is-dragging');
+    viewport.endPieceDrag();
+  });
+  return btn;
+}
 const paletteEl = el('div', { class: 'ed-palette' },
-  mdButton({ label: 'Grade run', variant: 'tonal', icon: 'slope', onClick: () => store.addPiece('grade') }),
-  mdButton({ label: 'Berm turn', variant: 'tonal', icon: 'turn', onClick: () => store.addPiece('turn-berm') }),
-  mdButton({ label: 'Flat turn', variant: 'tonal', icon: 'turn', onClick: () => store.addPiece('turn-flat') }),
-  mdButton({ label: 'Off-camber turn', variant: 'tonal', icon: 'turn', onClick: () => store.addPiece('turn-off') }),
-  mdButton({ label: 'Table jump', variant: 'tonal', icon: 'jump', onClick: () => store.addPiece('jump-table') }),
-  mdButton({ label: 'Roller jump', variant: 'tonal', icon: 'jump', onClick: () => store.addPiece('jump-roller') }),
-  mdButton({ label: 'Width zone', variant: 'tonal', icon: 'width', onClick: () => store.addPiece('width') }),
-  mdButton({ label: 'Surface zone', variant: 'tonal', icon: 'surface', onClick: () => store.addPiece('surface') }),
+  paletteItem('grade', 'Grade run', 'slope'),
+  paletteItem('turn-berm', 'Berm turn', 'turn'),
+  paletteItem('turn-flat', 'Flat turn', 'turn'),
+  paletteItem('turn-off', 'Off-camber turn', 'turn'),
+  paletteItem('jump-table', 'Table jump', 'jump'),
+  paletteItem('jump-roller', 'Roller jump', 'jump'),
+  paletteItem('width', 'Width zone', 'width'),
+  paletteItem('surface', 'Surface zone', 'surface'),
 );
 
 const listContainer = el('div', { class: 'ed-piece-list' });
@@ -515,6 +542,16 @@ function renderAll(st) {
   if (authorField.value !== (st.recipe.author ?? '')) authorField.value = st.recipe.author ?? '';
   renderList(st);
   renderSummary(st);
+  const sel = st.selection;
+  const selItem = sel ? st.recipe[sel.kind]?.[sel.index] : null;
+  if (selItem) {
+    pieceBarName.textContent = formatPieceLabel(sel.kind, selItem, sel.index, gradeSpans(st.recipe));
+    pieceDupBtn.disabled = false;
+    pieceDelBtn.disabled = sel.kind === 'grades' && (st.recipe.grades?.length ?? 0) <= 1;
+    pieceBar.hidden = false;
+  } else {
+    pieceBar.hidden = true;
+  }
   if (!sliderDragging) renderInspector(st);
 }
 
@@ -547,7 +584,7 @@ function openQuickStart() {
     mdField({ label: 'Number of turns', type: 'number', value: turns, min: 0, max: 12, step: 1, onChange: numCommit(v => { turns = v; }, true) }),
     el('div', { class: 'ed-dialog-actions' },
       mdButton({ label: 'Cancel', variant: 'text', onClick: close }),
-      mdButton({ label: 'Generate', variant: 'filled', onClick: () => { store.applyQuickStart({ length, steepness, turns, name }); clearParent(); fitAll(); close(); toast('Generated starter line'); } }),
+      mdButton({ label: 'Generate', variant: 'filled', onClick: () => { store.applyQuickStart({ length, steepness, turns, name }); viewport.clearProps(); clearParent(); fitAll(); close(); toast('Generated starter line'); } }),
     ),
   ]);
 }
@@ -593,7 +630,14 @@ function handleTestRide() {
   window.location.href = `/game/custom?draft=${encodeURIComponent(res.key)}&still=1`;
 }
 
-const publishing = createPublishing({ store, views: { ...views, fitAll }, openDialog, toast });
+const publishing = createPublishing({
+  store,
+  views: { ...views, fitAll },
+  openDialog,
+  toast,
+  getProps: () => viewport.getProps(),
+  loadProps: list => viewport.loadProps(list),
+});
 publishing.remix();
 
 // Keyboard shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Y, Ctrl/Cmd+Shift+Z)

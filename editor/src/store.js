@@ -60,6 +60,34 @@ export function gradeSpans(recipe) {
 }
 
 /**
+ * Legal start metre and footprint length for a new piece dropped at `rawAt`.
+ * Snaps to whole metres and clamps so the piece stays inside the course.
+ */
+export function piecePlacement(kind, rawAt, recipe) {
+  const len = courseLength(recipe) || 100;
+  const at0 = Math.round(Number(rawAt) || 0);
+  const fit = span => Math.max(0, Math.min(Math.max(0, len - span), at0));
+  if (kind === 'grade') return { at: len, span: 0 };
+  if (kind.startsWith('turn-')) { const span = Math.min(50, len); return { at: fit(span), span }; }
+  if (kind === 'jump-table') { const span = 16; return { at: fit(span), span }; }
+  if (kind === 'jump-roller') { const span = 10; return { at: fit(span), span }; }
+  if (kind === 'width' || kind === 'surface') {
+    const span = Math.max(1, Math.min(len, Math.max(20, Math.min(100, Math.floor(len * 0.3)))));
+    return { at: Math.max(0, Math.min(Math.max(0, len - span), at0 - Math.floor(span / 2))), span };
+  }
+  return { at: fit(0), span: 0 };
+}
+
+/** Current start metre and length of an existing piece, for drag and ghost previews. */
+export function pieceExtent(kind, item) {
+  if (!item) return null;
+  if (kind === 'turns') return { at: item.at, span: item.len };
+  if (kind === 'jumps') return { at: item.at, span: (Number(item.up) || 0) + (Number(item.table) || 0) + (Number(item.down) || 0) };
+  if (kind === 'widths' || kind === 'surfaces') return { at: item.from, span: item.to - item.from };
+  return null;
+}
+
+/**
  * Generate a clean starter recipe from length, steepness (positive = downhill), and number of turns.
  * @param {{ length: number, steepness: number, turns: number, name?: string }} opts
  */
@@ -196,6 +224,14 @@ export function createStore() {
       mutator(next);
       commit(next, opts);
     },
+    /** Commit only when validateRecipe passes. Used by drag handles so they stop at legal limits. */
+    updateIfValid: (mutator, opts = {}) => {
+      const next = clone(state.recipe);
+      mutator(next);
+      if (validateRecipe(next).length) return false;
+      commit(next, opts);
+      return true;
+    },
     /** Snapshot current recipe onto undo stack before a drag gesture starts. */
     beginGesture: () => {
       state = { ...state, past: [...state.past.slice(-(MAX_HISTORY - 1)), clone(state.recipe)], future: [] };
@@ -266,6 +302,60 @@ export function createStore() {
         sel = { kind: 'surfaces', index: next.surfaces.length - 1 };
       }
       commit(next, { selection: sel });
+    },
+    /** Add a piece at a dropped metre along the track. Returns false when not legal. */
+    addPieceAt: (kind, rawAt) => {
+      const next = clone(state.recipe);
+      const len = courseLength(next) || 100;
+      let sel;
+      if (kind === 'grade') {
+        next.grades.push({ len: 100, grade: 0.12 });
+        sel = { kind: 'grades', index: next.grades.length - 1 };
+      } else {
+        const { at, span } = piecePlacement(kind, rawAt, next);
+        if (kind === 'turn-flat' || kind === 'turn-berm' || kind === 'turn-off') {
+          const turnKind = kind.slice(5);
+          next.turns.push({ at, len: Math.max(1, Math.min(span, len)), deg: 45, kind: turnKind, bank: turnKind === 'off' ? 9 : turnKind === 'berm' ? 26 : 0 });
+          sel = { kind: 'turns', index: next.turns.length - 1 };
+        } else if (kind === 'jump-table') {
+          next.jumps.push({ at, kind: 'table', height: 1.5, up: 6, table: 4, down: 6 });
+          sel = { kind: 'jumps', index: next.jumps.length - 1 };
+        } else if (kind === 'jump-roller') {
+          next.jumps.push({ at, kind: 'roller', shape: 'hump', height: 1.0, up: 5, table: 0, down: 5 });
+          sel = { kind: 'jumps', index: next.jumps.length - 1 };
+        } else if (kind === 'width') {
+          next.widths.push({ from: at, to: at + span, half: 5.5, ease: 20 });
+          sel = { kind: 'widths', index: next.widths.length - 1 };
+        } else if (kind === 'surface') {
+          next.surfaces.push({ from: at, to: at + span, surface: 'dirt' });
+          sel = { kind: 'surfaces', index: next.surfaces.length - 1 };
+        } else {
+          return false;
+        }
+      }
+      if (validateRecipe(next).length) return false;
+      commit(next, { selection: sel });
+      return true;
+    },
+    /** Move an existing piece along the track during a drag. Snaps to whole metres. */
+    movePieceTo: (kind, index, rawAt) => {
+      const next = clone(state.recipe);
+      const item = next[kind]?.[index];
+      if (!item) return false;
+      const len = courseLength(next) || 0;
+      const at = Math.round(Number(rawAt) || 0);
+      if (kind === 'turns') item.at = Math.max(0, Math.min(Math.max(0, len - item.len), at));
+      else if (kind === 'jumps') {
+        const total = (Number(item.up) || 0) + (Number(item.table) || 0) + (Number(item.down) || 0);
+        item.at = Math.max(0, Math.min(Math.max(0, len - total), at));
+      } else if (kind === 'widths' || kind === 'surfaces') {
+        const span = item.to - item.from;
+        item.from = Math.max(0, Math.min(Math.max(0, len - span), at));
+        item.to = item.from + span;
+      } else return false;
+      if (validateRecipe(next).length) return false;
+      commit(next, { pushHistory: false });
+      return true;
     },
     duplicatePiece: (kind, index) => {
       const next = clone(state.recipe);

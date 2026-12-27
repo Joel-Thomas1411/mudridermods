@@ -45,8 +45,8 @@ function makePropGroup(obj) {
   return outer;
 }
 
-// Add the editor sidebar models that were placed for this draft. The GLB files
-// are served from /game/props and /game/models, the same copies the editor uses.
+// Add the editor sidebar models saved with this draft or published level. The GLB
+// files are served from /game/props and /game/models, the same copies the editor uses.
 function attachDraftProps(instance, props, propPhysics) {
   if (!instance || !instance.scene || !Array.isArray(props) || !props.length) return null;
   const loader = new GLTFLoader();
@@ -171,6 +171,7 @@ async function loadRecipe(search, signal) {
       throw new Error('Server returned invalid JSON for this level.');
     }
     recipe = payload && typeof payload === 'object' && 'recipe' in payload ? payload.recipe : payload;
+    props = payload && Array.isArray(payload.props) ? payload.props : [];
     sourceLabel = 'Community level';
   } else if (draftKey !== null && draftKey !== '') {
     const raw = readDraft(draftKey);

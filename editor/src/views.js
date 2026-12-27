@@ -3,7 +3,7 @@
 // Supports pointer events (mouse + touch), selection highlighting, drag handles
 // (turn length/angle, grade end height/length), zoom and pan.
 import { buildCourse } from '@course-builder';
-import { LIMITS } from '@recipe';
+import { LIMITS, validateRecipe } from '@recipe';
 import { gradeSpans } from './store.js';
 
 const SURFACE_COLORS = {
@@ -61,6 +61,34 @@ export function createViews({ planCanvas, elevCanvas, store }) {
   let elevHandles = [];
   let drag = null;
 
+  // Apply a handle drag step only when the recipe stays valid, so handles stop
+  // at legal limits. The undo snapshot is taken before the first legal move,
+  // so one whole drag is one undo step.
+  function applyDrag(mutator) {
+    if (!drag) return false;
+    if (!drag.began) {
+      const probe = structuredClone(store.getState().recipe);
+      mutator(probe);
+      if (validateRecipe(probe).length) return false;
+      drag.began = true;
+      store.beginGesture();
+    }
+    return store.updateIfValid(mutator, { pushHistory: false });
+  }
+
+  function nearestS(wx, wz) {
+    if (!track || !track.x.length) return 0;
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < track.x.length; i++) {
+      const dx = track.x[i] - wx;
+      const dz = track.z[i] - wz;
+      const d = dx * dx + dz * dz;
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return best;
+  }
+
   function fitPlan() {
     if (!track || !track.x.length) return;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -86,6 +114,11 @@ export function createViews({ planCanvas, elevCanvas, store }) {
     for (let i = 0; i < track.h.length; i++) {
       if (track.h[i] < minH) minH = track.h[i];
       if (track.h[i] > maxH) maxH = track.h[i];
+    }
+    for (const j of store.getState().recipe.jumps || []) {
+      const s = Math.max(0, Math.min(track.h.length - 1, Math.round(j.at + j.up + j.table / 2)));
+      const top = track.h[s] + (Number(j.height) || 0);
+      if (top > maxH) maxH = top;
     }
     const hPad = Math.max(8, (maxH - minH) * 0.16);
     elevCam.sMin = -Math.max(20, track.length * 0.04);
@@ -301,6 +334,31 @@ export function createViews({ planCanvas, elevCanvas, store }) {
       }
     });
 
+    // Width zone handles: start, end and half width.
+    if (selection?.kind === 'widths' && recipe.widths[selection.index]) {
+      const idx = selection.index;
+      const wz = recipe.widths[idx];
+      const sFrom = clamp(Math.round(wz.from), 0, n - 1);
+      const sTo = clamp(Math.round(wz.to), 0, n - 1);
+      const pFrom = worldToPlan(track.x[sFrom], track.z[sFrom], width, height);
+      const pTo = worldToPlan(track.x[sTo], track.z[sTo], width, height);
+      drawHandle(ctx, pFrom.x, pFrom.y, '#1976d2', `${wz.from} m`);
+      drawHandle(ctx, pTo.x, pTo.y, '#1976d2', `${wz.to} m`);
+      planHandles.push({ id: 'width-from', index: idx, x: pFrom.x, y: pFrom.y });
+      planHandles.push({ id: 'width-to', index: idx, x: pTo.x, y: pTo.y });
+      const sMid = clamp(Math.round((wz.from + wz.to) / 2), 0, n - 1);
+      const iA = Math.max(0, sMid - 1);
+      const iB = Math.min(n - 1, sMid + 1);
+      let tx = track.x[iB] - track.x[iA];
+      let tz = track.z[iB] - track.z[iA];
+      const tl = Math.hypot(tx, tz) || 1;
+      tx /= tl; tz /= tl;
+      const nx = tz, nz = -tx;
+      const pHalf = worldToPlan(track.x[sMid] + nx * wz.half, track.z[sMid] + nz * wz.half, width, height);
+      drawHandle(ctx, pHalf.x, pHalf.y, selectCol, `±${wz.half} m`);
+      planHandles.push({ id: 'width-half', index: idx, x: pHalf.x, y: pHalf.y, cx: track.x[sMid], cz: track.z[sMid], nx, nz });
+    }
+
     // Jumps markers
     (recipe.jumps || []).forEach((j, idx) => {
       const s = clamp(Math.round(j.at), 0, n - 1);
@@ -426,6 +484,19 @@ export function createViews({ planCanvas, elevCanvas, store }) {
       ctx.strokeStyle = isSel ? selectCol : (j.kind === 'table' ? '#f9a825' : '#00acc1');
       ctx.lineWidth = isSel ? 3.5 : 2.5;
       ctx.stroke();
+      if (isSel) {
+        const sApex = clamp(Math.round(j.at + j.up + j.table / 2), 0, n - 1);
+        const baseH = track.h[sApex];
+        const plotH = Math.max(1, height - 18 - 26);
+        const liftPx = 14;
+        const liftM = liftPx * (elevCam.hMax - elevCam.hMin) / plotH;
+        const pApex = elevToScreen(sApex, baseH + j.height, width, height);
+        drawHandle(ctx, pApex.x, pApex.y - liftPx, selectCol, `${j.height} m`);
+        elevHandles.push({ id: 'jump-height', index: idx, x: pApex.x, y: pApex.y - liftPx, sApex, baseH, liftM });
+        const pEndHandle = elevToScreen(sEnd, track.h[sEnd], width, height);
+        drawHandle(ctx, pEndHandle.x, pEndHandle.y + 12, '#1976d2', `${j.up + j.table + j.down} m`);
+        elevHandles.push({ id: 'jump-len', index: idx, x: pEndHandle.x, y: pEndHandle.y + 12 });
+      }
     });
 
     // Selected turn / width bar
@@ -546,9 +617,11 @@ export function createViews({ planCanvas, elevCanvas, store }) {
     planCanvas.setPointerCapture(e.pointerId);
     const handle = nearestHandle(planHandles, x, y);
     if (handle) {
-      store.beginGesture();
-      const t = store.getState().recipe.turns[handle.index];
-      drag = { view: 'plan', handle, startX: x, startY: y, origLen: t.len, origDeg: t.deg };
+      drag = { view: 'plan', handle, startX: x, startY: y, began: false };
+      if (handle.id === 'turn-len' || handle.id === 'turn-deg') {
+        const t = store.getState().recipe.turns[handle.index];
+        if (t) { drag.origLen = t.len; drag.origDeg = t.deg; }
+      }
       return;
     }
     drag = { view: 'plan', pan: true, moved: false, startX: x, startY: y, origCx: planCam.cx, origCz: planCam.cz };
@@ -571,20 +644,40 @@ export function createViews({ planCanvas, elevCanvas, store }) {
     if (drag.handle.id === 'turn-len') {
       const idx = drag.handle.index;
       const deltaM = Math.round(Math.hypot(dx, dy) / planCam.scale) * (dx + dy >= 0 ? 1 : -1);
-      store.updateRecipe(r => {
+      applyDrag(r => {
         const t = r.turns[idx];
         if (!t) return;
         const maxLen = Math.min(LIMITS.MAX_TURN_LEN, Math.max(LIMITS.MIN_TURN_LEN, (track?.length || 1000) - t.at));
         t.len = clamp(drag.origLen + deltaM, LIMITS.MIN_TURN_LEN, maxLen);
-      }, { pushHistory: false });
+      });
     } else if (drag.handle.id === 'turn-deg') {
       const idx = drag.handle.index;
       const deltaDeg = Math.round(dx * 0.6);
-      store.updateRecipe(r => {
+      applyDrag(r => {
         const t = r.turns[idx];
         if (!t) return;
         t.deg = clamp(drag.origDeg + deltaDeg, LIMITS.MIN_TURN_DEG, LIMITS.MAX_TURN_DEG);
-      }, { pushHistory: false });
+      });
+    } else if (drag.handle.id === 'width-from' || drag.handle.id === 'width-to') {
+      const idx = drag.handle.index;
+      const { wx, wz } = planToWorld(x, y, rect.width, rect.height);
+      const s = Math.round(nearestS(wx, wz));
+      applyDrag(r => {
+        const w = r.widths[idx];
+        if (!w) return;
+        if (drag.handle.id === 'width-from') w.from = clamp(s, 0, w.to - 1);
+        else w.to = clamp(s, w.from + 1, Math.max(w.from + 1, Math.round(track?.length || LIMITS.MAX_COURSE_LENGTH)));
+      });
+    } else if (drag.handle.id === 'width-half') {
+      const idx = drag.handle.index;
+      const { cx, cz, nx, nz } = drag.handle;
+      const { wx, wz } = planToWorld(x, y, rect.width, rect.height);
+      const dist = Math.abs((wx - cx) * nx + (wz - cz) * nz);
+      applyDrag(r => {
+        const w = r.widths[idx];
+        if (!w) return;
+        w.half = clamp(Math.round(dist * 2) / 2, LIMITS.MIN_HALF_WIDTH, LIMITS.MAX_HALF_WIDTH);
+      });
     }
   });
 
@@ -598,6 +691,8 @@ export function createViews({ planCanvas, elevCanvas, store }) {
       if (picked) store.select(picked);
     }
   });
+
+  planCanvas.addEventListener('pointercancel', () => { if (drag?.view === 'plan') drag = null; });
 
   planCanvas.addEventListener('wheel', e => {
     e.preventDefault();
@@ -614,8 +709,7 @@ export function createViews({ planCanvas, elevCanvas, store }) {
     elevCanvas.setPointerCapture(e.pointerId);
     const handle = nearestHandle(elevHandles, x, y);
     if (handle) {
-      store.beginGesture();
-      drag = { view: 'elev', handle, startX: x, startY: y };
+      drag = { view: 'elev', handle, startX: x, startY: y, began: false };
       return;
     }
     drag = { view: 'elev', pan: true, moved: false, startX: x, startY: y, origSMin: elevCam.sMin, origSMax: elevCam.sMax };
@@ -643,12 +737,30 @@ export function createViews({ planCanvas, elevCanvas, store }) {
       const newLen = clamp(Math.round(s - drag.handle.startS), LIMITS.MIN_GRADE_LEN, LIMITS.MAX_GRADE_LEN);
       // Positive grade = downhill
       const newGrade = clamp(Math.round(((drag.handle.startH - elev) / Math.max(1, newLen)) * 100) / 100, LIMITS.MIN_GRADE, LIMITS.MAX_GRADE);
-      store.updateRecipe(r => {
+      applyDrag(r => {
         const g = r.grades[idx];
         if (!g) return;
         g.len = newLen;
         g.grade = newGrade;
-      }, { pushHistory: false });
+      });
+    } else if (drag.handle.id === 'jump-height') {
+      const idx = drag.handle.index;
+      const { elev } = screenToElev(x, y, rect.width, rect.height);
+      const newH = clamp(Math.round((elev - drag.handle.baseH + (drag.handle.liftM || 0)) * 10) / 10, LIMITS.MIN_JUMP_HEIGHT, LIMITS.MAX_JUMP_HEIGHT);
+      applyDrag(r => {
+        const j = r.jumps[idx];
+        if (!j) return;
+        j.height = newH;
+      });
+    } else if (drag.handle.id === 'jump-len') {
+      const idx = drag.handle.index;
+      const { s } = screenToElev(x, y, rect.width, rect.height);
+      applyDrag(r => {
+        const j = r.jumps[idx];
+        if (!j) return;
+        const maxDown = Math.max(0, Math.min(LIMITS.MAX_JUMP_SEG, (track?.length || 0) - j.at - j.up - j.table));
+        j.down = clamp(Math.round((s - j.at - j.up - j.table) * 2) / 2, 0, maxDown);
+      });
     }
   });
 
@@ -662,6 +774,8 @@ export function createViews({ planCanvas, elevCanvas, store }) {
       if (picked) store.select(picked);
     }
   });
+
+  elevCanvas.addEventListener('pointercancel', () => { if (drag?.view === 'elev') drag = null; });
 
   elevCanvas.addEventListener('wheel', e => {
     e.preventDefault();

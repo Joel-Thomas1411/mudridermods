@@ -5,6 +5,30 @@ import {cleanChat} from './worker.mjs';
 const PUBLISH_PER_PLAYER_HOUR=5,PUBLISH_PER_IP_DAY=15,REPORTS_PER_HOUR=10,MAX_BODY=65536;
 const REASONS=['inappropriate','impossible','broken','copyright','other'];
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// Sidebar models published with a level. They are stored outside the recipe,
+// so old levels and the recipe format do not change.
+const MAX_PROPS=200;
+const PROP_SRC=/^\/(?:game\/props|game\/models)\/[A-Za-z0-9._-]+\.glb$/;
+const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+const round=(v,d)=>{const m=10**d;return Math.round(v*m)/m};
+function cleanProps(value){
+  if(value==null)return [];
+  if(!Array.isArray(value)||value.length>MAX_PROPS)return null;
+  const out=[];
+  for(const p of value){
+    if(!p||typeof p!=='object'||Array.isArray(p))return null;
+    if(typeof p.src!=='string'||!PROP_SRC.test(p.src))return null;
+    const pos=p.position;
+    if(!Array.isArray(pos)||pos.length!==3||!pos.every(v=>finite(v,-100000,100000)))return null;
+    if(!finite(p.scale,0.2,5))return null;
+    if(!finite(p.rotationY,-1000,1000))return null;
+    out.push({
+      name:typeof p.name==='string'&&p.name.length<=80?p.name:p.src.split('/').pop(),
+      src:p.src,position:pos.map(v=>round(v,3)),scale:round(p.scale,3),rotationY:round(p.rotationY,4),
+    });
+  }
+  return out;
+}
 const json=(v,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'no-store'}});
 const fail=(message,status=400)=>json({message},status);
 const empty=()=>new Response(null,{status:204,headers:{'Cache-Control':'no-store'}});
@@ -46,7 +70,11 @@ async function publish(request,env,data){
   const problems=validateRecipe(recipe);
   if(problems.length)return json({message:'Level is not valid',problems:problems.slice(0,20)},400);
   if(cleanChat(recipe.name)!==recipe.name||(recipe.author&&cleanChat(recipe.author)!==recipe.author))return fail('That name or author is not allowed');
-  const canonical=canonicalize(recipe),id=(await sha(canonical)).slice(0,16);
+  const props=cleanProps(data.props);
+  if(props===null)return fail('Bad sidebar models');
+  const canonical=canonicalize(recipe);
+  // Levels without sidebar models keep the same content-addressed id as before.
+  const id=(await sha(props.length?canonical+'\n'+JSON.stringify(props):canonical)).slice(0,16);
   const find=()=>db.prepare('SELECT id,status FROM levels WHERE id=?').bind(id).first();
   const existing=await find();
   if(existing)return json(existing);
@@ -60,8 +88,18 @@ async function publish(request,env,data){
   const status=env.MODERATION==='auto'?'published':'pending';
   const verified=Number.isInteger(verifiedTimeMs)&&verifiedTimeMs>=1000&&verifiedTimeMs<=3600000;
   const parent=typeof parentId==='string'?await db.prepare('SELECT id FROM levels WHERE id=?').bind(parentId).first():null;
-  const made=await db.prepare(`INSERT OR IGNORE INTO levels (id,name,author_name,author_id,owner_token_hash,recipe,length_m,status,verified,verified_time_ms,parent_id)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind(id,recipe.name,recipe.author??'',playerId,await sha(token),canonical,courseLength(recipe),status,verified?1:0,verified?verifiedTimeMs:null,parent?.id??null).run();
+  const tokenHash=await sha(token),lengthM=courseLength(recipe);
+  let made;
+  try{
+    made=props.length
+      ? await db.prepare(`INSERT OR IGNORE INTO levels (id,name,author_name,author_id,owner_token_hash,recipe,props,length_m,status,verified,verified_time_ms,parent_id)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).bind(id,recipe.name,recipe.author??'',playerId,tokenHash,canonical,JSON.stringify(props),lengthM,status,verified?1:0,verified?verifiedTimeMs:null,parent?.id??null).run()
+      : await db.prepare(`INSERT OR IGNORE INTO levels (id,name,author_name,author_id,owner_token_hash,recipe,length_m,status,verified,verified_time_ms,parent_id)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?)`).bind(id,recipe.name,recipe.author??'',playerId,tokenHash,canonical,lengthM,status,verified?1:0,verified?verifiedTimeMs:null,parent?.id??null).run();
+  }catch(e){
+    if(props.length&&/no such column|\bprops\b/i.test(String(e?.message||'')))return fail('Sidebar models are not enabled on the server yet. Run the database migration.',503);
+    throw e;
+  }
   if(!made.meta.changes)return json(await find());
   return json({id,status,ownerToken:token},201);
 }
@@ -102,7 +140,9 @@ async function route(request,env){
   if(!action){
     if(method==='GET'){
       if(!live&&!(row.status==='pending'&&await isOwner(request,row)))return missing();
-      return json({...summary(row),verifiedTimeMs:row.verified_time_ms,recipe:JSON.parse(row.recipe)});
+      const data={...summary(row),verifiedTimeMs:row.verified_time_ms,recipe:JSON.parse(row.recipe)};
+      if(row.props){try{const props=JSON.parse(row.props);if(Array.isArray(props)&&props.length)data.props=props}catch{}}
+      return json(data);
     }
     if(method!=='DELETE')return fail('Method not allowed',405);
     if(!await isOwner(request,row))return missing();
