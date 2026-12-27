@@ -2,17 +2,20 @@
 // Plain JS + @material/web via ./ui.js, sharing shared/recipe.mjs and courseBuilder.js.
 import './styles.css';
 import { LIMITS, SURFACES, courseLength } from '@recipe';
-import { el, mdButton, mdField, mdSelect, mdCheckbox, mdDivider } from './ui.js';
+import { el, mdButton, mdField, mdSelect, mdCheckbox, mdDivider, mdIconButton, mdSlider, mdTabs, iconSvg } from './ui.js';
 import { createStore, gradeSpans } from './store.js';
 import { createViews } from './views.js';
 import { createViewport } from './viewport.js';
+import { createOfficialPreview } from './officialPreview.js';
 import { createPublishing, clearParent } from './publish.js';
+import { MODEL_GROUPS, makeThumbnails } from './models.js';
 
 const store = createStore();
 const app = document.getElementById('app');
 
 let toastTimer = 0;
 let toastEl = null;
+let sliderDragging = false;
 function toast(msg) {
   if (toastEl) toastEl.remove();
   toastEl = el('div', { class: 'ed-toast', role: 'status' }, msg);
@@ -23,8 +26,8 @@ function toast(msg) {
 
 // --- Static shell ---
 const savedLabel = el('span', { class: 'ed-saved' }, 'Draft ready');
-const undoBtn = mdButton({ label: 'Undo', variant: 'text', title: 'Ctrl+Z', onClick: () => store.undo() });
-const redoBtn = mdButton({ label: 'Redo', variant: 'text', title: 'Ctrl+Y', onClick: () => store.redo() });
+const undoBtn = mdIconButton({ icon: 'undo', label: 'Undo', variant: 'outlined', title: 'Undo (Ctrl+Z)', onClick: () => store.undo() });
+const redoBtn = mdIconButton({ icon: 'redo', label: 'Redo', variant: 'outlined', title: 'Redo (Ctrl+Y)', onClick: () => store.redo() });
 
 const topbar = el(
   'header',
@@ -50,12 +53,13 @@ const topbar = el(
   ),
 );
 
-const leftPanel = el('aside', { class: 'ed-panel ed-panel-left', 'aria-label': 'Pieces palette and list' });
+const leftPanel = el('aside', { class: 'ed-panel ed-panel-left', 'aria-label': 'Models and pieces panels' });
 const rightPanel = el('aside', { class: 'ed-panel ed-panel-right', 'aria-label': 'Summary and inspector' });
 
 const planCanvas = el('canvas', { class: 'ed-canvas', 'aria-label': 'Top-down plan view' });
 const elevCanvas = el('canvas', { class: 'ed-canvas', 'aria-label': 'Elevation profile view' });
 const viewportHost = el('div', { class: 'ed-viewport', 'aria-label': '3D course preview' });
+const officialHost = el('div', { class: 'ed-official', 'aria-label': 'Official engine preview' });
 
 const tabButtons = [];
 function tabBtn(view, label) {
@@ -74,9 +78,10 @@ const followBtn = el('button', {
 const view3dCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
   el('div', { class: 'ed-canvas-head' },
     el('span', {}, '3D viewport'),
-    el('span', { class: 'ed-canvas-hint' }, 'Drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · Click a marker to select'),
+    el('span', { class: 'ed-canvas-hint' }, 'Drag a model from the Models sidebar into the view · Drag to orbit · Right-drag pans · Scroll zooms'),
     el('div', { class: 'ed-canvas-tools' },
       tabBtn('3d', '3D'),
+      tabBtn('official', 'Official'),
       tabBtn('plan', 'Plan'),
       el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Fit 3D view', onClick: () => viewport.fit() }, 'Fit'),
       followBtn,
@@ -85,12 +90,27 @@ const view3dCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
   viewportHost,
 );
 
+const officialCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
+  el('div', { class: 'ed-canvas-head' },
+    el('span', {}, 'Official engine preview'),
+    el('span', { class: 'ed-canvas-hint' }, 'Same GameEngine and course data as /game/custom · updates when the recipe changes'),
+    el('div', { class: 'ed-canvas-tools' },
+      tabBtn('3d', '3D'),
+      tabBtn('official', 'Official'),
+      tabBtn('plan', 'Plan'),
+    ),
+  ),
+  officialHost,
+);
+officialCard.hidden = true;
+
 const planCard = el('section', { class: 'ed-canvas-card ed-stage-card' },
   el('div', { class: 'ed-canvas-head' },
     el('span', {}, 'Plan view (top-down)'),
     el('span', { class: 'ed-canvas-hint' }, 'Tap to select · Drag empty to pan · Drag turn handles'),
     el('div', { class: 'ed-canvas-tools' },
       tabBtn('3d', '3D'),
+      tabBtn('official', 'Official'),
       tabBtn('plan', 'Plan'),
       el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom plan in', onClick: () => views.zoomPlan(1.25) }, '+'),
       el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom plan out', onClick: () => views.zoomPlan(0.8) }, '−'),
@@ -104,7 +124,7 @@ planCard.hidden = true;
 const centerPane = el(
   'main',
   { class: 'ed-center' },
-  el('div', { class: 'ed-stage' }, view3dCard, planCard),
+  el('div', { class: 'ed-stage' }, view3dCard, officialCard, planCard),
   el('section', { class: 'ed-canvas-card' },
     el('div', { class: 'ed-canvas-head' },
       el('span', {}, 'Elevation profile'),
@@ -121,7 +141,21 @@ const centerPane = el(
 app.append(el('div', { class: 'ed-shell' }, topbar, el('div', { class: 'ed-workspace' }, leftPanel, centerPane, rightPanel)));
 
 const views = createViews({ planCanvas, elevCanvas, store });
-const viewport = createViewport({ host: viewportHost, store });
+let officialPreview = null;
+const viewport = createViewport({
+  host: viewportHost,
+  store,
+  onPropsChange: () => officialPreview?.propsChanged(),
+});
+officialPreview = createOfficialPreview({
+  host: officialHost,
+  store,
+  getProps: () => viewport.getProps(),
+  onDropModel: async (payload, position) => {
+    await viewport.addModelAtWorld(payload.url, payload.name, payload.src, position, { silent: true });
+    officialPreview.syncProps();
+  },
+});
 
 function fitAll() {
   views.fitAll();
@@ -134,7 +168,9 @@ function setStageView(mode) {
   stageView = mode;
   view3dCard.hidden = mode !== '3d';
   planCard.hidden = mode !== 'plan';
+  officialCard.hidden = mode !== 'official';
   viewport.setActive(mode === '3d');
+  officialPreview.setActive(mode === 'official');
   for (const btn of tabButtons) {
     const on = btn.dataset.view === mode;
     btn.classList.toggle('is-active', on);
@@ -158,22 +194,76 @@ setStageView('3d');
 
 // --- Left panel: palette + pieces list ---
 const paletteEl = el('div', { class: 'ed-palette' },
-  mdButton({ label: '+ Grade', variant: 'tonal', onClick: () => store.addPiece('grade') }),
-  mdButton({ label: '+ Berm turn', variant: 'tonal', onClick: () => store.addPiece('turn-berm') }),
-  mdButton({ label: '+ Flat turn', variant: 'tonal', onClick: () => store.addPiece('turn-flat') }),
-  mdButton({ label: '+ Off-camber', variant: 'tonal', onClick: () => store.addPiece('turn-off') }),
-  mdButton({ label: '+ Table jump', variant: 'tonal', onClick: () => store.addPiece('jump-table') }),
-  mdButton({ label: '+ Roller', variant: 'tonal', onClick: () => store.addPiece('jump-roller') }),
-  mdButton({ label: '+ Width zone', variant: 'tonal', onClick: () => store.addPiece('width') }),
-  mdButton({ label: '+ Surface zone', variant: 'tonal', onClick: () => store.addPiece('surface') }),
+  mdButton({ label: 'Grade run', variant: 'tonal', icon: 'slope', onClick: () => store.addPiece('grade') }),
+  mdButton({ label: 'Berm turn', variant: 'tonal', icon: 'turn', onClick: () => store.addPiece('turn-berm') }),
+  mdButton({ label: 'Flat turn', variant: 'tonal', icon: 'turn', onClick: () => store.addPiece('turn-flat') }),
+  mdButton({ label: 'Off-camber turn', variant: 'tonal', icon: 'turn', onClick: () => store.addPiece('turn-off') }),
+  mdButton({ label: 'Table jump', variant: 'tonal', icon: 'jump', onClick: () => store.addPiece('jump-table') }),
+  mdButton({ label: 'Roller jump', variant: 'tonal', icon: 'jump', onClick: () => store.addPiece('jump-roller') }),
+  mdButton({ label: 'Width zone', variant: 'tonal', icon: 'width', onClick: () => store.addPiece('width') }),
+  mdButton({ label: 'Surface zone', variant: 'tonal', icon: 'surface', onClick: () => store.addPiece('surface') }),
 );
 
 const listContainer = el('div', { class: 'ed-piece-list' });
-leftPanel.append(
+
+// --- Left panel: Models / Pieces tabs ---
+const modelsPanel = el('div', { class: 'ed-tab-panel' },
+  el('p', { class: 'ed-panel-hint' }, 'Drag a model into the 3D viewport to place it. Click a model to add it at the view centre.'),
+);
+const thumbEls = new Map();
+for (const group of MODEL_GROUPS) {
+  const grid = el('div', { class: 'ed-model-grid' });
+  for (const model of group.items) {
+    const thumb = el('span', { class: 'ed-model-thumb' }, iconSvg('cube'));
+    thumbEls.set(model.id, thumb);
+    const card = el('button', {
+      type: 'button',
+      class: 'ed-model-card',
+      draggable: 'true',
+      title: `Drag ${model.label} into the 3D viewport`,
+      'data-model': model.id,
+    }, thumb, el('span', { class: 'ed-model-name' }, model.label));
+    card.addEventListener('dragstart', e => {
+      if (!e.dataTransfer) return;
+      e.dataTransfer.effectAllowed = 'copy';
+      e.dataTransfer.setData('application/x-mr-model', JSON.stringify({ url: model.url, name: model.file, src: model.src }));
+      e.dataTransfer.setData('text/plain', model.file);
+      card.classList.add('is-dragging');
+      officialPreview?.setDragging(true);
+    });
+    card.addEventListener('dragend', () => {
+      card.classList.remove('is-dragging');
+      officialPreview?.setDragging(false);
+    });
+    card.addEventListener('click', () => viewport.addModel(model.url, model.file, model.src));
+    grid.append(card);
+  }
+  modelsPanel.append(el('section', { class: 'ed-model-group' }, el('h2', { class: 'ed-section-title' }, group.name), grid));
+}
+
+const piecesPanel = el('div', { class: 'ed-tab-panel' },
   el('section', {}, el('h2', { class: 'ed-section-title' }, 'Add piece'), paletteEl),
   mdDivider(),
   el('section', {}, el('h2', { class: 'ed-section-title' }, 'Course pieces'), listContainer),
 );
+piecesPanel.hidden = true;
+
+const panelTabs = mdTabs({
+  tabs: ['Models', 'Pieces'],
+  onChange: index => {
+    modelsPanel.hidden = index !== 0;
+    piecesPanel.hidden = index === 0;
+  },
+});
+leftPanel.append(panelTabs, modelsPanel, piecesPanel);
+
+makeThumbnails().then(thumbs => {
+  for (const [id, url] of Object.entries(thumbs)) {
+    const holder = thumbEls.get(id);
+    if (!holder) continue;
+    holder.replaceChildren(el('img', { alt: '', src: url, draggable: 'false' }));
+  }
+});
 
 // --- Right panel: meta + summary + inspector ---
 const summaryCard = el('section', { class: 'ed-card' });
@@ -294,29 +384,72 @@ function renderInspector(st) {
   const { kind, index } = selection;
   const item = recipe[kind][index];
   const grid = el('div', { class: 'ed-field-grid' });
-  const update = fn => store.updateRecipe(r => { if (r[kind]?.[index]) fn(r[kind][index]); });
+  const update = (fn, opts) => store.updateRecipe(r => { if (r[kind]?.[index]) fn(r[kind][index]); }, opts);
+
+  // Material slider + exact number field. A slider drag is one undo step, and the
+  // inspector is kept in place while dragging so the thumb does not lose the pointer.
+  function sliderNum({ label, value, min, max, step, int = false, set }) {
+    let gesture = false;
+    const end = () => {
+      gesture = false;
+      if (sliderDragging) {
+        sliderDragging = false;
+        renderInspector(store.getState());
+      }
+    };
+    const clampVal = v => Math.max(min, Math.min(max, v));
+    const slider = mdSlider({
+      label,
+      value: clampVal(value),
+      min,
+      max,
+      step,
+      onInput: v => {
+        const val = clampVal(int ? Math.round(v) : v);
+        if (!gesture) {
+          gesture = true;
+          sliderDragging = true;
+          store.beginGesture();
+        }
+        update(x => set(x, val), { pushHistory: false });
+      },
+      onChange: end,
+    });
+    slider.addEventListener('pointerup', end);
+    slider.addEventListener('pointercancel', end);
+    const field = mdField({
+      label,
+      type: 'number',
+      value,
+      min,
+      max,
+      step,
+      onChange: numCommit(v => update(x => set(x, clampVal(v))), int),
+    });
+    return el('div', { class: 'ed-slider-row' },
+      el('div', { class: 'ed-slider-head' },
+        el('span', { class: 'ed-slider-label' }, label),
+        field,
+      ),
+      slider,
+    );
+  }
 
   const prefix = `${kind}[${index}]`;
   const itemProblems = problems.filter(p => p.startsWith(prefix));
 
   if (kind === 'grades') {
     grid.append(
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'Length (m)', type: 'number', value: item.len, min: LIMITS.MIN_GRADE_LEN, max: LIMITS.MAX_GRADE_LEN, step: 1, onChange: numCommit(v => update(x => { x.len = v; }), true) }),
-        mdField({ label: 'Grade (+ down)', type: 'number', value: item.grade, min: LIMITS.MIN_GRADE, max: LIMITS.MAX_GRADE, step: 0.01, onChange: numCommit(v => update(x => { x.grade = v; })) }),
-      ),
+      sliderNum({ label: 'Length (m)', value: item.len, min: LIMITS.MIN_GRADE_LEN, max: LIMITS.MAX_GRADE_LEN, step: 1, int: true, set: (x, v) => { x.len = v; } }),
+      sliderNum({ label: 'Grade (+ down)', value: item.grade, min: LIMITS.MIN_GRADE, max: LIMITS.MAX_GRADE, step: 0.01, set: (x, v) => { x.grade = v; } }),
       mdCheckbox({ label: 'Sharp transition (no smoothing)', checked: item.sharp === true, onChange: c => update(x => { x.sharp = c; }) }),
     );
   } else if (kind === 'turns') {
     grid.append(
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'Start (m)', type: 'number', value: item.at, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, onChange: numCommit(v => update(x => { x.at = v; }), true) }),
-        mdField({ label: 'Length (m)', type: 'number', value: item.len, min: LIMITS.MIN_TURN_LEN, max: LIMITS.MAX_TURN_LEN, step: 1, onChange: numCommit(v => update(x => { x.len = v; }), true) }),
-      ),
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'Angle (deg)', type: 'number', value: item.deg, min: LIMITS.MIN_TURN_DEG, max: LIMITS.MAX_TURN_DEG, step: 1, onChange: numCommit(v => update(x => { x.deg = v; })) }),
-        mdField({ label: 'Bank (deg)', type: 'number', value: item.bank ?? 0, min: LIMITS.MIN_BANK, max: LIMITS.MAX_BANK, step: 1, onChange: numCommit(v => update(x => { x.bank = v; })) }),
-      ),
+      sliderNum({ label: 'Start (m)', value: item.at, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, int: true, set: (x, v) => { x.at = v; } }),
+      sliderNum({ label: 'Length (m)', value: item.len, min: LIMITS.MIN_TURN_LEN, max: LIMITS.MAX_TURN_LEN, step: 1, int: true, set: (x, v) => { x.len = v; } }),
+      sliderNum({ label: 'Angle (deg)', value: item.deg, min: LIMITS.MIN_TURN_DEG, max: LIMITS.MAX_TURN_DEG, step: 1, set: (x, v) => { x.deg = v; } }),
+      sliderNum({ label: 'Bank (deg)', value: item.bank ?? 0, min: LIMITS.MIN_BANK, max: LIMITS.MAX_BANK, step: 1, set: (x, v) => { x.bank = v; } }),
       mdSelect({
         label: 'Turn kind',
         value: item.kind,
@@ -330,10 +463,8 @@ function renderInspector(st) {
     );
   } else if (kind === 'jumps') {
     grid.append(
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'Start (m)', type: 'number', value: item.at, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, onChange: numCommit(v => update(x => { x.at = v; }), true) }),
-        mdField({ label: 'Height (m)', type: 'number', value: item.height, min: LIMITS.MIN_JUMP_HEIGHT, max: LIMITS.MAX_JUMP_HEIGHT, step: 0.1, onChange: numCommit(v => update(x => { x.height = v; })) }),
-      ),
+      sliderNum({ label: 'Start (m)', value: item.at, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, int: true, set: (x, v) => { x.at = v; } }),
+      sliderNum({ label: 'Height (m)', value: item.height, min: LIMITS.MIN_JUMP_HEIGHT, max: LIMITS.MAX_JUMP_HEIGHT, step: 0.1, set: (x, v) => { x.height = v; } }),
       mdSelect({
         label: 'Jump kind',
         value: item.kind,
@@ -343,32 +474,22 @@ function renderInspector(st) {
         ],
         onChange: v => update(x => { x.kind = v; }),
       }),
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'Up (m)', type: 'number', value: item.up, min: 0, max: LIMITS.MAX_JUMP_SEG, step: 0.5, onChange: numCommit(v => update(x => { x.up = v; })) }),
-        mdField({ label: 'Table (m)', type: 'number', value: item.table, min: 0, max: LIMITS.MAX_JUMP_SEG, step: 0.5, onChange: numCommit(v => update(x => { x.table = v; })) }),
-      ),
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'Down (m)', type: 'number', value: item.down, min: 0, max: LIMITS.MAX_JUMP_SEG, step: 0.5, onChange: numCommit(v => update(x => { x.down = v; })) }),
-        mdField({ label: 'Shape (optional)', type: 'text', value: item.shape ?? '', maxLength: LIMITS.MAX_SHAPE, onChange: v => update(x => { if (v.trim()) x.shape = v.trim(); else delete x.shape; }) }),
-      ),
+      sliderNum({ label: 'Up (m)', value: item.up, min: 0, max: LIMITS.MAX_JUMP_SEG, step: 0.5, set: (x, v) => { x.up = v; } }),
+      sliderNum({ label: 'Table (m)', value: item.table, min: 0, max: LIMITS.MAX_JUMP_SEG, step: 0.5, set: (x, v) => { x.table = v; } }),
+      sliderNum({ label: 'Down (m)', value: item.down, min: 0, max: LIMITS.MAX_JUMP_SEG, step: 0.5, set: (x, v) => { x.down = v; } }),
+      mdField({ label: 'Shape (optional)', type: 'text', value: item.shape ?? '', maxLength: LIMITS.MAX_SHAPE, onChange: v => update(x => { if (v.trim()) x.shape = v.trim(); else delete x.shape; }) }),
     );
   } else if (kind === 'widths') {
     grid.append(
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'From (m)', type: 'number', value: item.from, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, onChange: numCommit(v => update(x => { x.from = v; }), true) }),
-        mdField({ label: 'To (m)', type: 'number', value: item.to, min: 1, max: LIMITS.MAX_COURSE_LENGTH, step: 1, onChange: numCommit(v => update(x => { x.to = v; }), true) }),
-      ),
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'Half width (m)', type: 'number', value: item.half, min: LIMITS.MIN_HALF_WIDTH, max: LIMITS.MAX_HALF_WIDTH, step: 0.5, onChange: numCommit(v => update(x => { x.half = v; })) }),
-        mdField({ label: 'Ease (m)', type: 'number', value: item.ease, min: LIMITS.MIN_EASE, max: LIMITS.MAX_EASE, step: 1, onChange: numCommit(v => update(x => { x.ease = v; })) }),
-      ),
+      sliderNum({ label: 'From (m)', value: item.from, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, int: true, set: (x, v) => { x.from = v; } }),
+      sliderNum({ label: 'To (m)', value: item.to, min: 1, max: LIMITS.MAX_COURSE_LENGTH, step: 1, int: true, set: (x, v) => { x.to = v; } }),
+      sliderNum({ label: 'Half width (m)', value: item.half, min: LIMITS.MIN_HALF_WIDTH, max: LIMITS.MAX_HALF_WIDTH, step: 0.5, set: (x, v) => { x.half = v; } }),
+      sliderNum({ label: 'Ease (m)', value: item.ease, min: LIMITS.MIN_EASE, max: LIMITS.MAX_EASE, step: 1, set: (x, v) => { x.ease = v; } }),
     );
   } else if (kind === 'surfaces') {
     grid.append(
-      el('div', { class: 'ed-field-row' },
-        mdField({ label: 'From (m)', type: 'number', value: item.from, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, onChange: numCommit(v => update(x => { x.from = v; }), true) }),
-        mdField({ label: 'To (m)', type: 'number', value: item.to, min: 1, max: LIMITS.MAX_COURSE_LENGTH, step: 1, onChange: numCommit(v => update(x => { x.to = v; }), true) }),
-      ),
+      sliderNum({ label: 'From (m)', value: item.from, min: 0, max: LIMITS.MAX_COURSE_LENGTH, step: 1, int: true, set: (x, v) => { x.from = v; } }),
+      sliderNum({ label: 'To (m)', value: item.to, min: 1, max: LIMITS.MAX_COURSE_LENGTH, step: 1, int: true, set: (x, v) => { x.to = v; } }),
       mdSelect({
         label: 'Surface',
         value: item.surface,
@@ -394,7 +515,7 @@ function renderAll(st) {
   if (authorField.value !== (st.recipe.author ?? '')) authorField.value = st.recipe.author ?? '';
   renderList(st);
   renderSummary(st);
-  renderInspector(st);
+  if (!sliderDragging) renderInspector(st);
 }
 
 store.subscribe(renderAll);
@@ -466,7 +587,10 @@ function handleTestRide() {
     toast(`Fix ${res.problems.length} recipe error(s) first`);
     return;
   }
-  window.location.href = `/game/custom?draft=${encodeURIComponent(res.key)}`;
+  try {
+    localStorage.setItem(`mr-editor-props:${res.key}`, JSON.stringify(viewport.getProps()));
+  } catch { /* sidebar models are optional in the draft */ }
+  window.location.href = `/game/custom?draft=${encodeURIComponent(res.key)}&still=1`;
 }
 
 const publishing = createPublishing({ store, views: { ...views, fitAll }, openDialog, toast });

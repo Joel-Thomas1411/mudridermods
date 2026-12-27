@@ -4,8 +4,10 @@
 // a separate track ribbon from its own math.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildCourse, buildGenericTerrain } from '@course-builder';
 import { gradeSpans } from './store.js';
+import { el, mdButton, mdIconButton } from './ui.js';
 
 const SURFACE_COLORS = {
   dirt: 0x8d6e63,
@@ -167,7 +169,7 @@ function worldPoint(track, s) {
   return new THREE.Vector3(track.x[i], track.h[i] + 0.3, track.z[i]);
 }
 
-export function createViewport({ host, store }) {
+export function createViewport({ host, store, onPropsChange }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -197,6 +199,14 @@ export function createViewport({ host, store }) {
   const courseGroup = new THREE.Group();
   scene.add(courseGroup);
 
+  // 3D props (dropped .glb files) live in their own group, outside the recipe.
+  const propsGroup = new THREE.Group();
+  scene.add(propsGroup);
+  let groundTargets = [];
+  let propCounter = 0;
+  let selectedProp = null;
+  const props = [];
+
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   let pickables = [];
@@ -211,6 +221,23 @@ export function createViewport({ host, store }) {
   let downAt = null;
   let lastW = 0;
   let lastH = 0;
+
+  // --- Viewport overlays (drop hint, drop mask, selected prop toolbar) ---
+  const HINT_TEXT = 'Drag a model from the Models sidebar into the viewport';
+  const MODEL_MIME = 'application/x-mr-model';
+  const dropHint = el('div', { class: 'ed-viewport-hint' }, HINT_TEXT);
+  const dropMask = el('div', { class: 'ed-drop-mask' }, 'Release to add the 3D prop');
+  const propName = el('span', { class: 'ed-prop-name' });
+  const propBar = el('div', { class: 'ed-prop-bar', role: 'toolbar', 'aria-label': 'Selected 3D prop' },
+    propName,
+    mdIconButton({ icon: 'rotateL', label: 'Rotate left', variant: 'tonal', title: 'Rotate left 90°', onClick: () => rotateProp(-Math.PI / 2) }),
+    mdIconButton({ icon: 'rotateR', label: 'Rotate right', variant: 'tonal', title: 'Rotate right 90°', onClick: () => rotateProp(Math.PI / 2) }),
+    mdIconButton({ icon: 'minus', label: 'Make smaller', variant: 'tonal', title: 'Make smaller', onClick: () => scaleProp(0.8) }),
+    mdIconButton({ icon: 'plus', label: 'Make larger', variant: 'tonal', title: 'Make larger', onClick: () => scaleProp(1.25) }),
+    mdButton({ label: 'Remove', variant: 'outlined', icon: 'trash', onClick: () => removeProp(selectedProp) }),
+  );
+  propBar.hidden = true;
+  host.append(dropHint, dropMask, propBar);
 
   let statusEl = null;
   function showStatus(msg) {
@@ -272,6 +299,7 @@ export function createViewport({ host, store }) {
     const trackMesh = new THREE.Mesh(trackGeometry(track), trackMat);
     trackMesh.name = 'track';
     courseGroup.add(trackMesh);
+    groundTargets = [terrainMesh, trackMesh];
 
     // Size markers relative to the course so they stay visible from afar.
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -409,23 +437,262 @@ export function createViewport({ host, store }) {
   // Orbit controls use left-drag; right-drag / shift-drag pans; wheel zooms.
   controls.addEventListener('change', () => { if (active) renderer.render(scene, camera); });
 
-  // Click (no drag) on a marker selects that piece.
+  // --- 3D props from dropped .glb / .gltf files (editor only, outside the recipe) ---
+  const propLoader = new GLTFLoader();
+  let propDrag = null;
+  let suppressMarkerClick = false;
+  let hintTimer = 0;
+
+  function flashHint(msg) {
+    dropHint.textContent = msg;
+    dropHint.classList.add('is-flash');
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(() => {
+      dropHint.textContent = HINT_TEXT;
+      dropHint.classList.remove('is-flash');
+    }, 3200);
+  }
+
+  function groundPoint(clientX, clientY) {
+    if (!groundTargets.length) return null;
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(groundTargets, false);
+    return hits.length ? hits[0].point : null;
+  }
+
+  function selectProp(prop) {
+    selectedProp = prop || null;
+    if (selectedProp) {
+      propName.textContent = selectedProp.name;
+      propBar.hidden = false;
+    } else {
+      propBar.hidden = true;
+    }
+  }
+
+  function refresh() {
+    if (active) renderer.render(scene, camera);
+  }
+
+  function notifyProps() {
+    if (onPropsChange) onPropsChange();
+  }
+
+  function rotateProp(rad) {
+    if (!selectedProp) return;
+    selectedProp.group.rotation.y += rad;
+    refresh();
+    notifyProps();
+  }
+
+  function scaleProp(f) {
+    if (!selectedProp) return;
+    const next = Math.max(0.2, Math.min(5, selectedProp.group.scale.x * f));
+    selectedProp.group.scale.setScalar(next);
+    refresh();
+    notifyProps();
+  }
+
+  function removeProp(prop) {
+    if (!prop) return;
+    disposeGroup(prop.group);
+    propsGroup.remove(prop.group);
+    const idx = props.indexOf(prop);
+    if (idx >= 0) props.splice(idx, 1);
+    if (selectedProp === prop) selectProp(null);
+    refresh();
+    notifyProps();
+  }
+
+  function propFromObject(obj) {
+    let o = obj;
+    while (o) {
+      if (o.userData && o.userData.propId) return props.find(p => p.id === o.userData.propId) || null;
+      o = o.parent;
+    }
+    return null;
+  }
+
+  // Centre any loaded model on its base and scale it into a 4 m box.
+  function normaliseModel(object) {
+    const box = new THREE.Box3().setFromObject(object);
+    const size = new THREE.Vector3();
+    box.getSize(size);
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+    const holder = new THREE.Group();
+    object.position.set(-center.x, -box.min.y, -center.z);
+    holder.add(object);
+    holder.scale.setScalar(4 / maxDim);
+    return holder;
+  }
+
+  async function addGlbBuffer(buffer, name, src, clientX, clientY) {
+    let gltf;
+    try {
+      gltf = await propLoader.parseAsync(buffer, '');
+    } catch {
+      flashHint(`Could not read ${name}. Is it a valid .glb file?`);
+      return null;
+    }
+    const holder = new THREE.Group();
+    holder.add(normaliseModel(gltf.scene));
+    let pos = clientX !== undefined ? groundPoint(clientX, clientY) : null;
+    if (!pos) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pos = groundPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    }
+    if (!pos) {
+      if (track && track.x.length) pos = worldPoint(track, (track.x.length - 1) / 2);
+      else pos = new THREE.Vector3(0, 0, 0);
+    }
+    holder.position.set(Math.round(pos.x), pos.y, Math.round(pos.z));
+    holder.userData.propId = ++propCounter;
+    propsGroup.add(holder);
+    const prop = { id: propCounter, name, src, group: holder };
+    props.push(prop);
+    selectProp(prop);
+    // Move the orbit target to the new prop so it is easy to see and drag.
+    const dir = camera.position.clone().sub(controls.target);
+    const dist = Math.min(dir.length(), 45);
+    if (dir.lengthSq() > 0.001) {
+      dir.normalize().multiplyScalar(dist);
+      controls.target.copy(holder.position);
+      camera.position.copy(holder.position).add(dir);
+      controls.update();
+    }
+    startLoop();
+    refresh();
+    notifyProps();
+    return prop;
+  }
+
+  // Add a model at a world position (used when a model is dropped onto the
+  // Official map, so the 3D view stays in sync with the official scene).
+  async function addModelAtWorld(url, name, src, position, opts = {}) {
+    let gltf;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('fetch failed');
+      const buffer = await res.arrayBuffer();
+      gltf = await propLoader.parseAsync(buffer, '');
+    } catch {
+      flashHint(`Could not add ${name}`);
+      return null;
+    }
+    const holder = new THREE.Group();
+    holder.add(normaliseModel(gltf.scene));
+    const pos = Array.isArray(position) ? position : [0, 0, 0];
+    holder.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+    holder.userData.propId = ++propCounter;
+    propsGroup.add(holder);
+    const prop = { id: propCounter, name, src, group: holder };
+    props.push(prop);
+    selectProp(prop);
+    startLoop();
+    refresh();
+    if (!opts.silent) notifyProps();
+    return prop;
+  }
+
+  const hasModel = e => !!(e.dataTransfer && Array.from(e.dataTransfer.types || []).includes(MODEL_MIME));
+  async function addModelFromUrl(url, name, src, clientX, clientY) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('fetch failed');
+      const buffer = await res.arrayBuffer();
+      return await addGlbBuffer(buffer, name, src, clientX, clientY);
+    } catch {
+      flashHint(`Could not add ${name}`);
+      return null;
+    }
+  }
+
+  host.addEventListener('dragover', e => {
+    if (!hasModel(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    host.classList.add('is-dragover');
+  });
+  host.addEventListener('dragleave', e => {
+    if (!host.contains(e.relatedTarget)) host.classList.remove('is-dragover');
+  });
+  host.addEventListener('drop', async e => {
+    if (!hasModel(e)) return;
+    e.preventDefault();
+    host.classList.remove('is-dragover');
+    let payload;
+    try { payload = JSON.parse(e.dataTransfer.getData(MODEL_MIME)); } catch { payload = null; }
+    if (!payload || !payload.url) { flashHint('Could not read the dragged model'); return; }
+    await addModelFromUrl(payload.url, payload.name || 'model.glb', payload.src || '', e.clientX, e.clientY);
+  });
+
+  // Click (no drag) on a marker selects that piece. A click on a prop selects the prop.
   renderer.domElement.addEventListener('pointerdown', e => {
     downAt = { x: e.clientX, y: e.clientY };
   });
   renderer.domElement.addEventListener('pointerup', e => {
+    if (suppressMarkerClick) { suppressMarkerClick = false; downAt = null; return; }
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) { downAt = null; return; }
     downAt = null;
-    if (!pickables.length) return;
+    if (!pickables.length) { selectProp(null); return; }
     const rect = renderer.domElement.getBoundingClientRect();
     pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
     const hits = raycaster.intersectObjects(pickables, false);
     if (hits.length) {
+      selectProp(null);
       const { kind, index } = hits[0].object.userData;
       store.select({ kind, index });
     }
+  });
+
+  // Capture phase on the host runs before OrbitControls sees the pointerdown on the canvas.
+  host.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || !props.length || e.target !== renderer.domElement) return;
+    const hit = propPick(e.clientX, e.clientY);
+    if (!hit) return;
+    suppressMarkerClick = true;
+    propDrag = { prop: hit, startX: e.clientX, startY: e.clientY, moved: false };
+    controls.enabled = false;
+    selectProp(hit);
+    refresh();
+  }, true);
+
+  function propPick(clientX, clientY) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects(propsGroup.children, true);
+    if (!hits.length) return null;
+    return propFromObject(hits[0].object);
+  }
+
+  window.addEventListener('pointermove', e => {
+    if (!propDrag) return;
+    if (Math.hypot(e.clientX - propDrag.startX, e.clientY - propDrag.startY) > 3) propDrag.moved = true;
+    if (!propDrag.moved) return;
+    const hit = groundPoint(e.clientX, e.clientY);
+    if (hit) {
+      // Snap only the prop the user drags, to whole metres.
+      propDrag.prop.group.position.set(Math.round(hit.x), hit.y, Math.round(hit.z));
+      refresh();
+    }
+  });
+
+  window.addEventListener('pointerup', () => {
+    if (!propDrag) return;
+    propDrag = null;
+    controls.enabled = true;
+    suppressMarkerClick = false;
+    refresh();
+    notifyProps();
   });
 
   const ro = new ResizeObserver(() => {
@@ -457,6 +724,16 @@ export function createViewport({ host, store }) {
   return {
     fit,
     render,
+    addModel: (url, name, src) => addModelFromUrl(url, name, src),
+    addModelAtWorld: (url, name, src, position, opts) => addModelAtWorld(url, name, src, position, opts),
+    propCount: () => props.length,
+    getProps: () => props.map(p => ({
+      name: p.name,
+      src: p.src || '',
+      position: p.group.position.toArray(),
+      scale: p.group.scale.x,
+      rotationY: p.group.rotation.y,
+    })),
     setActive: on => {
       active = !!on;
       if (active) {

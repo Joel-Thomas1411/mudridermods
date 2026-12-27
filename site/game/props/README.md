@@ -1,0 +1,34 @@
+# Prop models
+
+The level editor's **Models** sidebar lists every `.glb` file in this folder.
+
+The files here are ports of the official game builders (`buildTrees`, `buildCover`,
+`buildProps` and the kicker ramp builder in `site/game/assets/ScoredFinish-*.js`).
+Run `node scripts/make-props.mjs` to rebuild them.
+
+To add a model:
+
+1. Drop the `.glb` file in this folder and commit it.
+2. Run `npm run editor:build` (or restart `npm run editor:dev`) so the editor picks it up.
+3. The file appears under **Models → Props** with a preview image. No other code change is needed.
+
+Trail models in this folder show under **Trail models** when their file name is `ramp`.
+Any other name goes under **Props**.
+
+Current models: `ramp`, `kicker`, `big-kicker`, `berm`, `stairs`, `house`,
+`tree`, `pine`, `rock`, `big-rock`, `bush`, `grass`, `logs`, `trail-sign`,
+`ladder`, `deck`, `post`, `bucket`, `stones`.
+
+## Collisions (official game draft / Test Ride)
+`site/game/community/propCollisions.js` reads the model size and adds collisions:
+- Rideable surfaces: `ramp`, `kicker`, `big-kicker`, `stairs`, `berm` raise the
+  ground under the rider so the bike rolls over them and launches.
+- Solid blockers: `house`, `rock`, `big-rock`, trees, logs, sign, deck, ladder,
+  post, bucket, stones and repo models crash the rider on impact.
+- `grass` and `bush` have no collision.
+
+The game serves the same files at `/game/props/<file>.glb`.
+
+Models placed in the editor are saved for the draft (`mr-editor-props:<draft key>`).
+The official `/game/custom` page loads them into the game scene for the **Official**
+preview and **Test Ride**. They are not part of the recipe JSON.

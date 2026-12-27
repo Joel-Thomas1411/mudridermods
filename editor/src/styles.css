@@ -191,8 +191,189 @@ textarea {
 
 .ed-palette {
   display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+
+.ed-palette md-filled-tonal-button {
+  justify-content: flex-start;
+}
+
+.ed-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ed-btn-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- Left panel: Models / Pieces tabs and model library ---------- */
+
+.ed-panel-left md-tabs {
+  width: 100%;
+  flex: none;
+  --md-primary-tab-container-color: transparent;
+  --md-primary-tab-active-indicator-color: var(--game-yellow);
+  --md-primary-tab-active-indicator-height: 3px;
+  --md-primary-tab-label-text-color: var(--game-muted);
+  --md-primary-tab-active-label-text-color: var(--game-fg);
+  --md-primary-tab-label-text-font: var(--font-display);
+  --md-primary-tab-label-text-weight: 800;
+  --md-primary-tab-label-text-size: 0.88rem;
+  --md-primary-tab-container-height: 40px;
+}
+
+.ed-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.ed-tab-panel[hidden] {
+  display: none;
+}
+
+.ed-panel-hint {
+  margin: 0;
+  color: var(--game-muted);
+  font: 500 11px/1.35 var(--font-sans);
+}
+
+.ed-model-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.ed-model-grid {
+  display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+.ed-model-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border: 0;
+  cursor: grab;
+  background: rgba(255, 255, 255, 0.055);
+  box-shadow: inset 0 0 0 1px var(--game-line);
+  color: var(--game-fg);
+  text-align: center;
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ed-model-card:hover {
+  background: rgba(255, 200, 61, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 200, 61, 0.55);
+}
+
+.ed-model-card:active {
+  cursor: grabbing;
+}
+
+.ed-model-card:focus-visible {
+  outline: 2px solid var(--game-yellow);
+  outline-offset: 1px;
+}
+
+.ed-model-card.is-dragging {
+  opacity: 0.45;
+}
+
+.ed-model-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 200, 61, 0.14), rgba(11, 15, 23, 0.9) 70%);
+  color: var(--game-muted);
+}
+
+.ed-model-thumb svg {
+  width: 26px;
+  height: 26px;
+}
+
+.ed-model-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.ed-model-name {
+  display: block;
+  padding: 0 2px 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font: 700 0.68rem/1.2 var(--font-sans);
+}
+
+/* Material icon buttons in the game theme. */
+md-icon-button,
+md-outlined-icon-button,
+md-filled-tonal-icon-button {
+  --md-icon-button-icon-color: var(--game-fg);
+  --md-outlined-icon-button-icon-color: var(--game-fg);
+  --md-outlined-icon-button-outline-color: var(--game-line-strong);
+  --md-filled-tonal-icon-button-container-color: rgba(255, 255, 255, 0.10);
+  --md-filled-tonal-icon-button-icon-color: var(--game-fg);
+  --md-icon-button-state-layer-shape: 6px;
+  --md-outlined-icon-button-container-shape: 6px;
+  --md-filled-tonal-icon-button-container-shape: 6px;
+}
+
+/* Material slider rows in the inspector. */
+.ed-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ed-slider-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ed-slider-label {
+  font: 600 11px/1.2 var(--font-sans);
+  color: var(--game-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.ed-slider-head md-outlined-text-field {
+  width: 116px;
+  flex: none;
+}
+
+.ed-slider-row md-slider {
+  width: 100%;
+  --md-slider-active-track-color: var(--game-yellow);
+  --md-slider-handle-color: var(--game-yellow);
+  --md-slider-hover-handle-color: #ffd45f;
+  --md-slider-focus-handle-color: #ffd45f;
+  --md-slider-pressed-handle-color: #ffd45f;
+  --md-slider-inactive-track-color: rgba(255, 255, 255, 0.22);
+  --md-slider-active-track-height: 4px;
+  --md-slider-inactive-track-height: 4px;
+  --md-slider-handle-height: 16px;
+  --md-slider-handle-width: 16px;
 }
 
 .ed-piece-list {
@@ -413,6 +594,124 @@ textarea {
 .ed-viewport-msg[hidden] {
   display: none;
 }
+
+/* Official engine preview tab */
+.ed-official {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: var(--canvas-bg);
+  overflow: hidden;
+}
+
+.ed-official-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: var(--canvas-bg);
+}
+
+.ed-official-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  text-align: center;
+  color: #fff;
+  font: 700 15px/1.4 system-ui;
+  background: rgba(11, 15, 23, 0.45);
+  border: 2px dashed rgba(255, 200, 61, 0.7);
+  pointer-events: none;
+}
+
+.ed-official.is-model-drag .ed-official-drop {
+  display: flex;
+  pointer-events: auto;
+}
+
+.ed-official-drop.is-over {
+  background: rgba(255, 200, 61, 0.18);
+}
+
+.ed-viewport-hint {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  max-width: calc(100% - 20px);
+  padding: 6px 10px;
+  background: rgba(15, 19, 27, 0.82);
+  box-shadow: inset 0 0 0 1px var(--game-line);
+  color: var(--game-muted);
+  font: 600 11px/1.2 var(--font-sans);
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+  pointer-events: none;
+}
+
+.ed-viewport-hint.is-flash {
+  color: var(--game-yellow);
+  box-shadow: inset 0 0 0 1px var(--game-yellow);
+}
+
+.ed-drop-mask {
+  display: none;
+  position: absolute;
+  inset: 8px;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  text-align: center;
+  border: 2px dashed var(--game-yellow);
+  border-radius: 10px;
+  background: rgba(11, 15, 23, 0.72);
+  color: var(--game-yellow);
+  font: 800 italic 0.95rem/1.2 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  pointer-events: none;
+}
+
+.ed-viewport.is-dragover .ed-drop-mask {
+  display: flex;
+}
+
+.ed-prop-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 20px);
+  padding: 5px 8px;
+  background: var(--game-panel-solid);
+  box-shadow: inset 0 0 0 1px var(--game-line-strong), 0 10px 24px rgba(0, 0, 0, 0.4);
+  clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+}
+
+.ed-prop-bar[hidden] {
+  display: none;
+}
+
+.ed-prop-name {
+  max-width: 140px;
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--game-fg);
+  font: 700 0.8rem/1.2 var(--font-display);
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
 
 /* ---------- Cards and inspector ---------- */
 

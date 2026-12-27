@@ -5,10 +5,111 @@
 import { f as useNavigate, r as React } from '../assets/react-vendor-CqzC68fF-v45.js';
 import { m as markReady, r as reportError } from '../assets/index-ByG3KMXG-v45.js';
 import { A as GameEngine } from '../assets/ScoredFinish-C9VPzTph-v45.js';
+import { ar as GLTFLoader, G as Group, _ as Box3, ac as Raycaster, w as Vector2 } from '../assets/three-f4b5bAgp-v45.js';
 import { validateRecipe, canonicalize } from './recipe.mjs';
 import { buildCourse, buildGenericTerrain } from './courseBuilder.js';
+import { createPropPhysics } from './propCollisions.js';
 
 const LEVEL_ID_RE = /^[0-9a-f]{16}$/;
+const PROPS_PREFIX = 'mr-editor-props:';
+
+function readDraftProps(key) {
+  try {
+    const raw = localStorage.getItem(PROPS_PREFIX + key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function makePropGroup(obj) {
+  const box = new Box3().setFromObject(obj);
+  const cx = (box.min.x + box.max.x) / 2;
+  const cz = (box.min.z + box.max.z) / 2;
+  const maxDim = Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z, 0.001);
+  obj.position.set(-cx, -box.min.y, -cz);
+  obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  const inner = new Group();
+  inner.add(obj);
+  inner.scale.setScalar(4 / maxDim);
+  const outer = new Group();
+  outer.add(inner);
+  // Normalised size before the prop scale, used by the collision code.
+  outer.userData.localDims = {
+    w: (box.max.x - box.min.x) * (4 / maxDim),
+    h: (box.max.y - box.min.y) * (4 / maxDim),
+    d: (box.max.z - box.min.z) * (4 / maxDim),
+  };
+  return outer;
+}
+
+// Add the editor sidebar models that were placed for this draft. The GLB files
+// are served from /game/props and /game/models, the same copies the editor uses.
+function attachDraftProps(instance, props, propPhysics) {
+  if (!instance || !instance.scene || !Array.isArray(props) || !props.length) return null;
+  const loader = new GLTFLoader();
+  let disposed = false;
+  const keep = [];
+  for (const prop of props) {
+    if (!prop || typeof prop.src !== 'string' || !/^\/(game|models)\//.test(prop.src)) continue;
+    loader.load(prop.src, gltf => {
+      if (disposed || !gltf || !gltf.scene) return;
+      const outer = makePropGroup(gltf.scene);
+      const pos = Array.isArray(prop.position) ? prop.position : [0, 0, 0];
+      outer.position.set(Number(pos[0]) || 0, Number(pos[1]) || 0, Number(pos[2]) || 0);
+      outer.rotation.y = Number(prop.rotationY) || 0;
+      const scale = Number(prop.scale);
+      outer.scale.setScalar(Number.isFinite(scale) && scale > 0 ? Math.max(0.2, Math.min(5, scale)) : 1);
+      instance.scene.add(outer);
+      keep.push(outer);
+      propPhysics?.add(prop, outer);
+    }, undefined, () => { /* skip a model that cannot be loaded */ });
+  }
+  return () => {
+    disposed = true;
+    for (const outer of keep) instance.scene.remove(outer);
+    propPhysics?.clear();
+  };
+}
+
+// API used by the editor's Official tab so a model dragged onto the map is
+// raycast onto the game ground and added to the live scene.
+export function makeEditorApi(instance, propPhysics) {
+  const loader = new GLTFLoader();
+  const added = [];
+  return {
+    async addModel(src, clientX, clientY) {
+      if (!instance || !instance.scene || typeof src !== 'string' || !/^\/(game|models)\//.test(src)) return null;
+      const canvas = instance.renderer?.domElement;
+      const rect = canvas?.getBoundingClientRect();
+      if (!rect || !rect.width || !rect.height || !instance.camera) return null;
+      const ndc = new Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+      const raycaster = new Raycaster();
+      raycaster.setFromCamera(ndc, instance.camera);
+      const hits = raycaster.intersectObjects(instance.scene.children, true);
+      const hit = hits.find(h => h.object.isMesh && h.object.visible);
+      if (!hit) return null;
+      const x = Math.round(hit.point.x);
+      const y = hit.point.y;
+      const z = Math.round(hit.point.z);
+      let gltf = null;
+      try { gltf = await loader.loadAsync(src); } catch { gltf = null; }
+      if (!gltf || !gltf.scene) return null;
+      const outer = makePropGroup(gltf.scene);
+      outer.position.set(x, y, z);
+      instance.scene.add(outer);
+      added.push(outer);
+      propPhysics?.add({ src }, outer);
+      return [x, y, z];
+    },
+    dispose() {
+      for (const outer of added) instance?.scene?.remove(outer);
+      added.length = 0;
+    },
+  };
+}
 
 // Fallback copy of shared/samples/hello-hill.json when neither ?level= nor ?draft= is set.
 const HELLO_HILL = {
@@ -48,6 +149,7 @@ async function loadRecipe(search, signal) {
 
   let recipe;
   let sourceLabel;
+  let props = [];
 
   if (levelId !== null && levelId !== '') {
     if (!LEVEL_ID_RE.test(levelId)) {
@@ -79,6 +181,7 @@ async function loadRecipe(search, signal) {
       throw new Error(`Draft "${draftKey}" is not valid JSON.`);
     }
     sourceLabel = 'Editor draft';
+    props = readDraftProps(draftKey);
   } else {
     recipe = HELLO_HILL;
     sourceLabel = 'Sample track';
@@ -91,7 +194,7 @@ async function loadRecipe(search, signal) {
     throw new Error(`Invalid level recipe: ${shown}${more}`);
   }
 
-  return { recipe, sourceLabel };
+  return { recipe, sourceLabel, props };
 }
 
 const h = React.createElement;
@@ -134,12 +237,12 @@ export default function CustomMapPage() {
     }
 
     loadRecipe(search, controller.signal)
-      .then(({ recipe, sourceLabel }) => {
+      .then(({ recipe, sourceLabel, props }) => {
         if (!active) return;
         window.mrLevelName = recipe.name;
         const track = buildCourse(recipe);
         const terrain = buildGenericTerrain(track);
-        setBundle({ recipe, sourceLabel, track, terrain });
+        setBundle({ recipe, sourceLabel, track, terrain, props });
       })
       .catch(err => {
         if (!active || err?.name === 'AbortError') return;
@@ -158,6 +261,10 @@ export default function CustomMapPage() {
     if (!bundle) return;
     let instance = null;
     let poll = 0;
+    let detachProps = null;
+    let editorApi = null;
+    let propPhysics = null;
+    const still = new URLSearchParams(search).get('still') === '1';
     const timer = window.setTimeout(() => {
       try {
         instance = new GameEngine(containerRef.current, {
@@ -188,6 +295,25 @@ export default function CustomMapPage() {
             zones: [],
           },
         });
+        // Keep the idle preview camera still when the editor asks for it.
+        if (still && instance.preview) {
+          instance.preview.auto = false;
+          instance.preview.resume = 1e9;
+          const origFramePreview = instance.framePreview;
+          if (typeof origFramePreview === 'function') {
+            instance.framePreview = function framePreviewStill(t, dt) {
+              if (this.preview) {
+                this.preview.auto = false;
+                this.preview.resume = 1e9;
+              }
+              return origFramePreview.call(this, t, dt);
+            };
+          }
+        }
+        propPhysics = createPropPhysics(instance);
+        detachProps = attachDraftProps(instance, bundle.props, propPhysics);
+        editorApi = makeEditorApi(instance, propPhysics);
+        window.mrEditorAddModel = (src, clientX, clientY) => editorApi.addModel(src, clientX, clientY);
         setGame(instance);
         markReady();
         poll = window.setInterval(() => {
@@ -208,9 +334,13 @@ export default function CustomMapPage() {
       window.clearTimeout(timer);
       window.clearInterval(poll);
       setGame(null);
+      delete window.mrEditorAddModel;
+      editorApi?.dispose();
+      detachProps?.();
+      propPhysics?.dispose();
       instance?.dispose?.();
     };
-  }, [bundle, mobile]);
+  }, [bundle, mobile, search]);
 
   const goHome = React.useCallback(() => {
     try { game?.setPaused?.(false); } catch {}
