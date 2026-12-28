@@ -478,7 +478,7 @@ md-filled-tonal-icon-button {
 
 .ed-center {
   display: grid;
-  grid-template-rows: 1fr 220px;
+  grid-template-rows: 1fr 300px;
   gap: 10px;
   padding: 10px;
   min-width: 0;
@@ -543,6 +543,57 @@ md-filled-tonal-icon-button {
 
 .ed-canvas:active {
   cursor: grabbing;
+}
+
+.ed-canvas.is-shaping,
+.ed-canvas.is-shaping:active {
+  cursor: crosshair;
+}
+
+/* ---------- Ground shaping toolbar ---------- */
+
+.ed-ground-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 6px 12px;
+  background: var(--game-panel-solid);
+  border-bottom: 1px solid var(--game-line);
+  color: var(--game-fg);
+}
+
+.ed-ground-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 8px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ed-ground-bar.is-off .ed-ground-controls {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.ed-ground-controls md-outlined-select {
+  min-width: 168px;
+  --md-outlined-field-container-height: 44px;
+  --md-outlined-field-top-space: 6px;
+  --md-outlined-field-bottom-space: 6px;
+}
+
+.ed-ground-controls md-outlined-text-field {
+  width: 142px;
+  --md-outlined-field-container-height: 44px;
+  --md-outlined-field-top-space: 6px;
+  --md-outlined-field-bottom-space: 6px;
+}
+
+.ed-ground-controls .ed-check {
+  white-space: nowrap;
+  font-size: 12px;
 }
 
 /* ---------- 3D viewport and stage ---------- */
@@ -1040,7 +1091,7 @@ md-divider {
   }
   .ed-center {
     order: -1;
-    grid-template-rows: 340px 220px;
+    grid-template-rows: 340px 320px;
     overflow: visible;
   }
   .ed-canvas-hint {

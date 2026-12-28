@@ -128,6 +128,86 @@ const pieceDelBtn = mdButton({ label: 'Delete', variant: 'outlined', icon: 'tras
 const pieceBar = el('div', { class: 'ed-piece-bar', role: 'toolbar', 'aria-label': 'Selected piece actions' }, pieceBarName, pieceDupBtn, pieceDelBtn);
 pieceBar.hidden = true;
 
+// --- Ground shaping toolbar (elevation profile) ---
+const GROUND_KEY = 'mr-editor-ground-tools';
+const GROUND_MODES = [
+  { value: 'raise', label: 'Raise ground' },
+  { value: 'lower', label: 'Lower ground' },
+  { value: 'smooth', label: 'Smooth ground' },
+  { value: 'flatten', label: 'Flatten ground' },
+  { value: 'stamp-roller', label: 'Stamp: roller' },
+  { value: 'stamp-whoops', label: 'Stamp: whoops' },
+  { value: 'stamp-tabletop', label: 'Stamp: tabletop' },
+  { value: 'stamp-stepup', label: 'Stamp: step-up' },
+  { value: 'stamp-drop', label: 'Stamp: drop' },
+];
+
+function loadGroundSettings() {
+  const base = { on: false, mode: 'raise', size: 20, strength: 2.5, snap: false };
+  try {
+    const parsed = JSON.parse(localStorage.getItem(GROUND_KEY) || 'null');
+    if (!parsed || typeof parsed !== 'object') return base;
+    if (GROUND_MODES.some(m => m.value === parsed.mode)) base.mode = parsed.mode;
+    if (Number.isFinite(parsed.size)) base.size = Math.max(4, Math.min(80, parsed.size));
+    if (Number.isFinite(parsed.strength)) base.strength = Math.max(0.5, Math.min(8, parsed.strength));
+    base.snap = parsed.snap === true;
+    base.on = parsed.on === true;
+  } catch { /* use defaults */ }
+  return base;
+}
+const groundSettings = loadGroundSettings();
+function saveGroundSettings() {
+  try { localStorage.setItem(GROUND_KEY, JSON.stringify(groundSettings)); } catch { /* optional */ }
+}
+
+const elevHint = el('span', { class: 'ed-canvas-hint' }, 'Drag selected grade handle to change steepness/length');
+const groundToggle = el('button', {
+  type: 'button',
+  class: 'ed-tool-btn ed-ground-toggle',
+  'aria-pressed': 'false',
+  title: 'Edit the ground height directly on the elevation profile',
+}, 'Shape ground');
+const groundModeSel = mdSelect({
+  label: 'Brush',
+  value: groundSettings.mode,
+  options: GROUND_MODES,
+  onChange: v => { groundSettings.mode = v; applyGround(); },
+});
+const groundSizeField = mdField({
+  label: 'Size / reach (m)', type: 'number', value: groundSettings.size, min: 4, max: 80, step: 1,
+  onChange: v => {
+    const n = parseInt(v, 10);
+    if (!Number.isFinite(n)) return;
+    groundSettings.size = Math.max(4, Math.min(80, n));
+    applyGround();
+  },
+});
+const groundStrengthField = mdField({
+  label: 'Strength (m/s)', type: 'number', value: groundSettings.strength, min: 0.5, max: 8, step: 0.5,
+  onChange: v => {
+    const n = parseFloat(v);
+    if (!Number.isFinite(n)) return;
+    groundSettings.strength = Math.max(0.5, Math.min(8, n));
+    applyGround();
+  },
+});
+const groundSnapCheck = mdCheckbox({
+  label: 'Snap 0.5 m',
+  checked: groundSettings.snap,
+  onChange: c => { groundSettings.snap = c; applyGround(); },
+});
+const groundControls = el('div', { class: 'ed-ground-controls' },
+  groundModeSel, groundSizeField, groundStrengthField, groundSnapCheck,
+);
+const groundBar = el('div', { class: 'ed-ground-bar' }, groundToggle, groundControls);
+groundToggle.addEventListener('click', () => {
+  groundSettings.on = !groundSettings.on;
+  applyGround();
+  if (groundSettings.on) {
+    toast(groundSettings.mode.startsWith('stamp-') ? 'Shape mode on: click the profile to stamp' : 'Shape mode on: drag the profile to shape the ground');
+  }
+});
+
 const centerPane = el(
   'main',
   { class: 'ed-center' },
@@ -135,19 +215,44 @@ const centerPane = el(
   el('section', { class: 'ed-canvas-card' },
     el('div', { class: 'ed-canvas-head' },
       el('span', {}, 'Elevation profile'),
-      el('span', { class: 'ed-canvas-hint' }, 'Drag selected grade handle to change steepness/length'),
+      elevHint,
       el('div', { class: 'ed-canvas-tools' },
         el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom profile in', onClick: () => views.zoomElev(1.25) }, '+'),
         el('button', { type: 'button', class: 'ed-tool-btn', 'aria-label': 'Zoom profile out', onClick: () => views.zoomElev(0.8) }, '−'),
       ),
     ),
+    groundBar,
     elevCanvas,
   ),
 );
 
 app.append(el('div', { class: 'ed-shell' }, topbar, el('div', { class: 'ed-workspace' }, leftPanel, centerPane, rightPanel)));
 
-const views = createViews({ planCanvas, elevCanvas, store });
+const views = createViews({ planCanvas, elevCanvas, store, notify: toast });
+
+function applyGround() {
+  saveGroundSettings();
+  views.setGround({
+    on: groundSettings.on,
+    mode: groundSettings.mode,
+    size: groundSettings.size,
+    strength: groundSettings.strength,
+    snap: groundSettings.snap,
+  });
+  groundToggle.classList.toggle('is-active', groundSettings.on);
+  groundToggle.setAttribute('aria-pressed', String(groundSettings.on));
+  groundBar.classList.toggle('is-off', !groundSettings.on);
+  const stamping = groundSettings.mode.startsWith('stamp-');
+  groundStrengthField.disabled = stamping;
+  if (groundSettings.on) {
+    elevHint.textContent = stamping
+      ? 'Click the profile to place the shape · Right-drag to pan'
+      : 'Drag the profile to shape the ground · Shift = smooth · Alt = flatten · Right-drag to pan';
+  } else {
+    elevHint.textContent = 'Drag selected grade handle to change steepness/length';
+  }
+}
+applyGround();
 let officialPreview = null;
 const viewport = createViewport({
   host: viewportHost,

@@ -5,6 +5,7 @@
 import { buildCourse } from '@course-builder';
 import { LIMITS, validateRecipe } from '@recipe';
 import { gradeSpans } from './store.js';
+import { heightsToGrades, heightAt, applyDab, stampHeights } from './groundBrush.js';
 
 const SURFACE_COLORS = {
   dirt: '#8d6e63',
@@ -49,7 +50,7 @@ function safeBuildCourse(recipe) {
   }
 }
 
-export function createViews({ planCanvas, elevCanvas, store }) {
+export function createViews({ planCanvas, elevCanvas, store, notify }) {
   let track = safeBuildCourse(store.getState().recipe);
 
   // View cameras
@@ -60,6 +61,23 @@ export function createViews({ planCanvas, elevCanvas, store }) {
   let planHandles = [];
   let elevHandles = [];
   let drag = null;
+
+  // Ground shaping: when `on`, pointer drags on the elevation profile edit the
+  // ground height instead of selecting pieces. Settings are owned by main.js.
+  const ground = { on: false, mode: 'raise', size: 20, strength: 2.5, snap: false };
+  let hover = null; // { s, x, y } on the elevation canvas while shaping
+
+  /** Move the working heights into the recipe as grade runs. One drag = one undo step. */
+  function commitHeights(H, stroke) {
+    const grades = heightsToGrades(H);
+    const probe = { ...store.getState().recipe, grades };
+    if (validateRecipe(probe).length) return false;
+    if (!stroke || !stroke.began) {
+      if (stroke) stroke.began = true;
+      store.beginGesture();
+    }
+    return store.updateIfValid(r => { r.grades = grades; }, { pushHistory: false });
+  }
 
   // Apply a handle drag step only when the recipe stays valid, so handles stop
   // at legal limits. The undo snapshot is taken before the first legal move,
@@ -549,6 +567,65 @@ export function createViews({ planCanvas, elevCanvas, store }) {
       drawHandle(ctx, pEnd.x, pEnd.y, selectCol, `${Math.round(gVal * 100)}%`);
       elevHandles.push({ id: 'grade-end', index: selection.index, x: pEnd.x, y: pEnd.y, startS: sp.start, startH: track.h[s0] });
     }
+
+    drawGroundOverlay(ctx, width, height, textCol);
+  }
+
+  function drawGroundOverlay(ctx, width, height, textCol) {
+    if (!ground.on || !hover || !track) return;
+    const L = track.length;
+    const s = clamp(hover.s, 0, L);
+    const r = Math.max(2, ground.size);
+    const s0 = Math.max(0, s - r);
+    const s1 = Math.min(L, s + r);
+    const p0 = elevToScreen(s0, elevCam.hMin, width, height);
+    const p1 = elevToScreen(s1, elevCam.hMin, width, height);
+    const top = 16;
+    const bottom = height - 24;
+    const stampMode = ground.mode.startsWith('stamp-');
+
+    // Brush band over the ground it will change.
+    ctx.save();
+    ctx.fillStyle = 'rgba(230, 81, 0, 0.12)';
+    ctx.fillRect(p0.x, top, Math.max(1, p1.x - p0.x), bottom - top);
+    ctx.strokeStyle = 'rgba(230, 81, 0, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(p0.x, top);
+    ctx.lineTo(p0.x, bottom);
+    ctx.moveTo(p1.x, top);
+    ctx.lineTo(p1.x, bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Cursor dot on the profile.
+    const cur = elevToScreen(s, heightAt(track.h, s), width, height);
+    ctx.beginPath();
+    ctx.arc(cur.x, cur.y, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#e65100';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+
+    // Readout: distance, height, grade.
+    const i = clamp(Math.round(s), 0, track.h.length - 1);
+    const grade = i < track.h.length - 1 ? track.h[i] - track.h[i + 1] : 0;
+    const text = stampMode
+      ? `${ground.mode.replace('stamp-', '')} at ${Math.round(s)} m · reach ±${Math.round(r)} m`
+      : `${Math.round(s)} m · height ${heightAt(track.h, s).toFixed(1)} m · grade ${(grade * 100).toFixed(1)}%`;
+    ctx.font = '700 11px system-ui, sans-serif';
+    const tw = ctx.measureText(text).width;
+    const tx = Math.min(width - tw - 14, Math.max(50, p0.x + 6));
+    const ty = 30;
+    ctx.fillStyle = cssVar('--canvas-bg', '#eef2e7');
+    ctx.globalAlpha = 0.88;
+    ctx.fillRect(tx - 5, ty - 12, tw + 10, 17);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = textCol;
+    ctx.fillText(text, tx, ty);
+    ctx.restore();
   }
 
   function render() {
@@ -702,11 +779,68 @@ export function createViews({ planCanvas, elevCanvas, store }) {
   }, { passive: false });
 
   // --- Elevation canvas pointer events ---
+  function sculptAt(s, now, e) {
+    if (!drag || !drag.sculpt) return;
+    const dt = clamp((now - drag.lastT) / 1000, 1 / 120, 0.06);
+    const mode = e.shiftKey ? 'smooth' : e.altKey ? 'flatten' : drag.mode;
+    const radius = Math.max(2, ground.size);
+    const L = drag.work.length - 1;
+    const target = clamp(s, 0, L);
+    const steps = Math.max(1, Math.ceil(Math.abs(target - drag.lastS) / Math.max(1, radius * 0.5)));
+    const stepDt = dt / steps;
+    for (let k = 1; k <= steps; k++) {
+      const sk = drag.lastS + (target - drag.lastS) * (k / steps);
+      const targetH = mode === 'flatten' ? (drag.targetH ?? heightAt(drag.work, sk)) : null;
+      applyDab(drag.work, sk, mode, { radius, strength: ground.strength, dt: stepDt, targetH, snap: ground.snap });
+    }
+    drag.lastS = target;
+    drag.lastT = now;
+    if (!commitHeights(drag.work, drag)) {
+      // Keep the working curve equal to the last legal recipe.
+      drag.work = Array.from(track.h);
+    }
+  }
+
   elevCanvas.addEventListener('pointerdown', e => {
     const rect = elevCanvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     elevCanvas.setPointerCapture(e.pointerId);
+
+    if (ground.on && track) {
+      const { s } = screenToElev(x, y, rect.width, rect.height);
+      const L = track.length;
+      const sc = clamp(s, 0, L);
+      if (e.button !== 0) {
+        // Right / middle drag still pans while shaping.
+        drag = { view: 'elev', pan: true, moved: false, startX: x, startY: y, origSMin: elevCam.sMin, origSMax: elevCam.sMax };
+        return;
+      }
+      if (ground.mode.startsWith('stamp-')) {
+        const next = stampHeights(Array.from(track.h), ground.mode, sc, ground.size);
+        hover = { s: sc, x, y };
+        if (!commitHeights(next, null)) {
+          notify?.('That shape breaks a recipe limit. Try a smaller size or move it.');
+        }
+        drawElev();
+        return;
+      }
+      const base = Array.from(track.h);
+      drag = {
+        view: 'elev',
+        sculpt: true,
+        mode: ground.mode,
+        lastS: sc,
+        lastT: performance.now(),
+        began: false,
+        work: base.slice(),
+        targetH: ground.mode === 'flatten' ? heightAt(base, sc) : null,
+      };
+      hover = { s: sc, x, y };
+      sculptAt(sc, performance.now(), e);
+      return;
+    }
+
     const handle = nearestHandle(elevHandles, x, y);
     if (handle) {
       drag = { view: 'elev', handle, startX: x, startY: y, began: false };
@@ -716,12 +850,25 @@ export function createViews({ planCanvas, elevCanvas, store }) {
   });
 
   elevCanvas.addEventListener('pointermove', e => {
-    if (!drag || drag.view !== 'elev') return;
     const rect = elevCanvas.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    if (!drag || drag.view !== 'elev') {
+      if (ground.on && track) {
+        const { s, elev } = screenToElev(x, y, rect.width, rect.height);
+        hover = { s, elev, x, y };
+        drawElev();
+      }
+      return;
+    }
     const dx = x - drag.startX;
     const dy = y - drag.startY;
+    if (drag.sculpt) {
+      const { s } = screenToElev(x, y, rect.width, rect.height);
+      hover = { s, x, y };
+      sculptAt(s, performance.now(), e);
+      return;
+    }
     if (drag.pan) {
       if (Math.hypot(dx, dy) > 4) drag.moved = true;
       const sSpan = drag.origSMax - drag.origSMin;
@@ -777,6 +924,13 @@ export function createViews({ planCanvas, elevCanvas, store }) {
 
   elevCanvas.addEventListener('pointercancel', () => { if (drag?.view === 'elev') drag = null; });
 
+  elevCanvas.addEventListener('pointerleave', () => {
+    if (drag) return;
+    if (hover) { hover = null; drawElev(); }
+  });
+
+  elevCanvas.addEventListener('contextmenu', e => { if (ground.on) e.preventDefault(); });
+
   elevCanvas.addEventListener('wheel', e => {
     e.preventDefault();
     const span = elevCam.sMax - elevCam.sMin;
@@ -823,6 +977,14 @@ export function createViews({ planCanvas, elevCanvas, store }) {
       elevCam.sMax = center + next / 2;
       drawElev();
     },
+    /** Update ground shaping settings: { on, mode, size, strength, snap }. */
+    setGround: partial => {
+      Object.assign(ground, partial);
+      if (!ground.on) { hover = null; if (drag?.sculpt) drag = null; }
+      elevCanvas.classList.toggle('is-shaping', !!ground.on);
+      drawElev();
+    },
+    getGround: () => ({ ...ground }),
     render,
   };
 }
