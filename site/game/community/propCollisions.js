@@ -31,6 +31,21 @@ const RIDE_KIND = {
 const NO_SOLID = new Set(['grass', 'bush']);
 const TRUNK_LIKE = new Set(['tree', 'pine']);
 const POST_LIKE = new Set(['trail-sign']);
+// Models captured from the official levels. Trees get a round trunk blocker.
+const LEVEL_TREES = new Set([
+  'tree-broadleaf', 'tree-broadleaf-small', 'pine-tall', 'pine-tall-2', 'pine-tall-3',
+  'pine-green-1', 'pine-green-2', 'pine-big', 'pine-snow-small', 'pine-snow-medium',
+  'pine-snow-big', 'pine-snow-tiny', 'dead-tree', 'dead-tree-small', 'palm-tree-1',
+  'palm-tree-2', 'sapling',
+]);
+// Plants, small decor and the wooden pieces have no collision yet.
+const LEVEL_DECOR = new Set([
+  'plant-spiky', 'plant-spiky-orange', 'plant-spiky-teal', 'plant-gold', 'flower-purple', 'flowers-yellow',
+  'flower-plant-yellow', 'flower-spike-purple', 'cone-tree-purple', 'cone-tree-pink', 'cone-tree-white',
+  'cone-tree-blue', 'dry-grass', 'grass-tuft', 'reed', 'weed', 'agave', 'cactus', 'fern', 'palm-bush',
+  'bush-dark', 'bush-berries', 'bush-light', 'bush-flowers', 'traffic-cone', 'tire', 'pond', 'rock-flat',
+  'wooden-bridge', 'wooden-ramp', 'wooden-steps', 'wooden-fence',
+]);
 
 function modelName(prop) {
   const raw = (typeof prop?.src === 'string' && prop.src) || prop?.name || '';
@@ -68,10 +83,10 @@ export function createPropPhysics(instance) {
       rideables.push(info);
       return;
     }
-    if (NO_SOLID.has(base)) return;
-    if (TRUNK_LIKE.has(base) || POST_LIKE.has(base)) {
+    if (NO_SOLID.has(base) || LEVEL_DECOR.has(base)) return;
+    if (TRUNK_LIKE.has(base) || LEVEL_TREES.has(base) || POST_LIKE.has(base)) {
       info.kind = 'circle';
-      const factor = TRUNK_LIKE.has(base) ? 0.15 : 0.2;
+      const factor = TRUNK_LIKE.has(base) || LEVEL_TREES.has(base) ? 0.15 : 0.2;
       info.radius = Math.max(0.25, Math.min(dims.w, dims.d) * scale * factor);
     } else {
       info.kind = 'box';

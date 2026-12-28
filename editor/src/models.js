@@ -14,6 +14,21 @@ const repoTracks = import.meta.glob([
 ], { eager: true, query: '?url', import: 'default' });
 
 const TRAIL_MODELS = new Set(['ramp', 'kicker', 'big-kicker', 'berm', 'stairs', 'house']);
+// Props captured from the official level scenes (site/game/props/*.glb).
+const LEVEL_MODELS = new Set([
+  'rock-1', 'rock-2', 'rock-3', 'rock-4', 'rock-5', 'rock-6', 'rock-7', 'rock-snow', 'rock-mossy',
+  'rock-mossy-2', 'rock-mossy-3', 'rock-flat', 'rock-green', 'rock-grey', 'rock-ledge', 'rock-spire',
+  'boulder', 'stone-pillar',
+  'tree-broadleaf', 'tree-broadleaf-small', 'pine-tall', 'pine-tall-2', 'pine-tall-3', 'pine-green-1',
+  'pine-green-2', 'pine-big', 'pine-snow-small', 'pine-snow-medium', 'pine-snow-big', 'pine-snow-tiny',
+  'dead-tree', 'dead-tree-small', 'palm-tree-1', 'palm-tree-2', 'sapling', 'palm-bush',
+  'plant-spiky', 'plant-spiky-orange', 'plant-spiky-teal', 'plant-gold', 'flower-purple', 'flowers-yellow',
+  'flower-plant-yellow', 'flower-spike-purple', 'cone-tree-purple', 'cone-tree-pink', 'cone-tree-white',
+  'cone-tree-blue', 'dry-grass', 'grass-tuft', 'reed', 'weed', 'agave', 'cactus', 'fern',
+  'bush-dark', 'bush-berries', 'bush-light', 'bush-flowers',
+  'traffic-cone', 'tire', 'pond', 'barrier', 'log', 'hydrant', 'picnic-table', 'helicopter', 'snowcat',
+  'cable-car', 'boat', 'police-car', 'wooden-bridge', 'wooden-ramp', 'wooden-steps', 'wooden-fence',
+]);
 const SKIP_REPO = /^bike[_-]|^helmet|^goggles/i;
 
 const baseName = p => p.split('/').pop();
@@ -35,7 +50,7 @@ function collect() {
       url,
       // Path the official game page can fetch the same file from.
       src: `/game/props/${encodeURIComponent(file)}`,
-      group: TRAIL_MODELS.has(id) ? 'Trail models' : 'Props',
+      group: TRAIL_MODELS.has(id) ? 'Trail models' : LEVEL_MODELS.has(id) ? 'Official levels' : 'Props',
     });
   }
   for (const [p, url] of Object.entries(repoTracks)) {
@@ -44,7 +59,7 @@ function collect() {
     const id = file.replace(/\.[^.]+$/, '');
     out.push({ id, file, label: pretty(file), url, src: `/game/models/${encodeURIComponent(file)}`, group: 'Repo models' });
   }
-  const groupOrder = ['Trail models', 'Props', 'Repo models'];
+  const groupOrder = ['Trail models', 'Official levels', 'Props', 'Repo models'];
   return out.sort((a, b) => {
     const g = groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group);
     return g !== 0 ? g : a.label.localeCompare(b.label);
@@ -52,7 +67,7 @@ function collect() {
 }
 
 export const MODELS = collect();
-export const MODEL_GROUPS = ['Trail models', 'Props', 'Repo models']
+export const MODEL_GROUPS = ['Trail models', 'Official levels', 'Props', 'Repo models']
   .map(name => ({ name, items: MODELS.filter(m => m.group === name) }))
   .filter(g => g.items.length > 0);
 
