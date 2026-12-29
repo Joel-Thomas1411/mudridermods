@@ -37,3 +37,11 @@ Minimal patches applied to compiled bundles under `site/game/assets/`. Re-apply 
 
 ## 3. Longer room code field
 - `site/game/assets/GameHomePage-B2r3kTXe-v45.js`: `autoComplete:"off",maxLength:24` -> `maxLength:32`, so `<levelId>-<code>` (27 characters) fits.
+
+## 4. Replay downloads from this server
+- **File:** `site/game/assets/ScoredFinish-C9VPzTph-v45.js`
+- **Why:** the game builds leaderboard replay URLs from an Aliyun OSS host (`https://mudrider.oss-cn-beijing.aliyuncs.com`). Replays are now stored in our D1 database and served by the Worker at `/game-replays/<id>/<track>.mdr`.
+- **Before:** ``k0=`https://${b0}.${v0}.aliyuncs.com` ``
+- **After:** `k0=location.origin`
+- **Also needed:** `/api/ghosts` and `/game-replays/*` in `run_worker_first` in `wrangler.live.jsonc`, and the `ghosts` tables from `scripts/local-dev/migrations/002-ghosts.sql` (or `schema.sql` on a new database) in D1.
+- **Re-apply:** replace the same line in a new `ScoredFinish-*-v*.js` bundle, then run `node scripts/update-audit.mjs`. The replay path rule (`Da` in the same bundle) already accepts `game-replays/<uuid>/<track>.mdr`.

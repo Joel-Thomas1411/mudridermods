@@ -1,4 +1,5 @@
 // Public leaderboard stored in D1 (binding DB, table in schema.sql). Each player appears once per board, with their best run.
+import { replayPath } from './ghosts.mjs';
 const TRACKS = new Set(["city_stairs_v2", "dream_track_v1", "fulong_aline_d1", "ground_skills_v1", "harbor_yard_v1", "indoor_hall_v1", "natural_selection_v1", "rampage_v1", "skills_park_v1", "timber_shore_v1", "valparaiso_urban_v1", "white_ridge_v2"]);
 const UTC8 = 8 * 3600e3; // Boards reset at midnight UTC+8, matching the countdown the game shows.
 
@@ -30,16 +31,27 @@ async function knownTrack(track, db) {
 async function list(url, db) {
   const track = url.searchParams.get('track');
   if (!(await knownTrack(track, db))) return json([]);
-  const order = url.searchParams.get('mode') === 'time' ? 'time_ms ASC, id ASC' : 'score DESC, time_ms ASC, id ASC';
+  const order = alias => (url.searchParams.get('mode') === 'time'
+    ? `${alias}time_ms ASC, ${alias}id ASC`
+    : `${alias}score DESC, ${alias}time_ms ASC, ${alias}id ASC`);
   const limit = Math.min(100, Math.max(1, Number.parseInt(url.searchParams.get('limit'), 10) || 50));
-  const { results } = await db.prepare(
-    `SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY ${order}) AS place
-       FROM runs WHERE track = ?1 AND created_at >= ?2) WHERE place = 1 ORDER BY ${order} LIMIT ?3`,
-  ).bind(track, periodStart(url.searchParams.get('period')), limit).all();
+  const bind = db.prepare(`SELECT b.*, g.id AS ghost_id FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY ${order('')}) AS place
+       FROM runs WHERE track = ?1 AND created_at >= ?2) b LEFT JOIN ghosts g ON g.run_id = b.id
+       WHERE b.place = 1 ORDER BY ${order('b.')} LIMIT ?3`).bind(track, periodStart(url.searchParams.get('period')), limit);
+  let results;
+  try { results = (await bind.all()).results; }
+  catch (e) {
+    // The ghosts table may not exist until the migration runs. The board still works without replay links.
+    if (!/no such table/i.test(String(e?.message || ''))) throw e;
+    results = (await db.prepare(`SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY player_id ORDER BY ${order('')}) AS place
+       FROM runs WHERE track = ?1 AND created_at >= ?2) WHERE place = 1 ORDER BY ${order('')} LIMIT ?3`)
+      .bind(track, periodStart(url.searchParams.get('period')), limit).all()).results;
+  }
   return json(await Promise.all(results.map(async (row, i) => ({
     rank: i + 1, run_id: row.id, user_id: await publicId(row.player_id), username: row.name,
     elapsed_ms: row.time_ms, score: row.score, style_score: row.score, crashes: row.crashes,
     created_at: new Date(row.created_at * 1000).toISOString(),
+    replay_path: row.ghost_id ? replayPath(row.ghost_id, row.track) : null,
   }))));
 }
 
@@ -55,9 +67,9 @@ async function save(request, url, db) {
     || !whole(run.timeMs, 1000, 3600e3) || !whole(run.score, 0, 1e7) || !whole(run.crashes, 0, 1e4)) return fail('That run is not valid');
   const recent = await db.prepare('SELECT 1 FROM runs WHERE player_id = ?1 AND created_at > unixepoch() - 3 LIMIT 1').bind(run.playerId).first();
   if (recent) return fail('Wait a moment, then try again', 429);
-  await db.prepare('INSERT INTO runs (player_id, name, track, time_ms, score, crashes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
+  const made = await db.prepare('INSERT INTO runs (player_id, name, track, time_ms, score, crashes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)')
     .bind(run.playerId, name, run.track, run.timeMs, run.score, run.crashes).run();
-  return json({ ok: true }, 201);
+  return json({ ok: true, runId: made.meta?.last_row_id ?? null }, 201);
 }
 
 export async function leaderboard(request, env) {

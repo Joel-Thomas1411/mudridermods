@@ -28,6 +28,50 @@
     return node;
   };
 
+  // After a saved score, send the replay that the game kept in IndexedDB so other players can watch the run.
+  const idb = request => new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+  const openReplays = () => new Promise(resolve => {
+    if (!window.indexedDB) return resolve(null);
+    let request;
+    try { request = indexedDB.open('mudrider-replays'); } catch { return resolve(null); }
+    request.onupgradeneeded = () => { try { request.transaction.abort(); } catch { /* nothing kept yet */ } resolve(null); };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+  });
+  // The game writes the replay around the same moment the score box opens, so wait a little for it.
+  const loadReplay = async (track, elapsedMs) => {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const db = await openReplays();
+      if (!db) return null;
+      let bytes = null;
+      try {
+        if (db.objectStoreNames.contains('replays') && db.objectStoreNames.contains('files')) {
+          const list = await idb(db.transaction('replays').objectStore('replays').getAll());
+          const hit = (list || []).filter(r => r && r.track === track && r.elapsedMs === elapsedMs)
+            .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0];
+          if (hit) bytes = await idb(db.transaction('files').objectStore('files').get(hit.id));
+        }
+      } catch { /* try again */ }
+      db.close();
+      if (bytes) return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+      await new Promise(r => setTimeout(r, 250));
+    }
+    return null;
+  };
+  const toBase64 = bytes => {
+    let text = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+  };
+  const sendReplay = async (runId, track, run) => {
+    const bytes = await loadReplay(track, Math.round(run.elapsedMs));
+    if (!bytes || !bytes.length || bytes.length > 1000000) return;
+    await fetch('/api/ghosts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ runId, playerId: playerId(), replay: toBase64(bytes) }),
+    });
+  };
+
   // Resolves true once saved, false if skipped. A failed save keeps the box open for another try.
   window.mrSaveRun = (track, run) => new Promise(resolve => {
     open?.skip();
@@ -60,9 +104,12 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ playerId: playerId(), name, track, timeMs: Math.round(run.elapsedMs), score: run.score, crashes: run.crashes }),
         });
-        if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message);
+        const saved = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(saved.message);
         store('mr-player-name', name);
         close(true);
+        // Best effort: the score is already saved, so a replay problem must not show an error here.
+        if (Number.isInteger(saved.runId)) sendReplay(saved.runId, track, run).catch(() => {});
       } catch (error) {
         busy = false;
         note.textContent = error.message || 'Could not save. Try again.';
