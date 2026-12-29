@@ -11,9 +11,12 @@ const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); retu
 const list = k => { const v = read(k, []); return Array.isArray(v) ? v : []; };
 export const clearParent = () => write(PARENT, null);
 
+// Stored as a plain string, the same as leaderboard.js and community-ui.js. Old values may be JSON-quoted.
 function playerId() {
-  let id = read(PLAYER, null);
-  if (!id) { id = crypto.randomUUID(); write(PLAYER, id); }
+  let id = null;
+  try { id = localStorage.getItem(PLAYER); } catch { /* storage blocked */ }
+  if (id) { try { id = JSON.parse(id) || null; } catch { /* already a plain id */ } }
+  if (!id) { id = crypto.randomUUID(); try { localStorage.setItem(PLAYER, id); } catch { /* storage blocked */ } }
   return id;
 }
 async function api(path, opts) {

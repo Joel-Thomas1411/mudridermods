@@ -6,7 +6,7 @@
   const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
   let memoryId = null;
   const playerId = () => {
-    memoryId ??= stored('mr-player-id') ?? crypto.randomUUID();
+    memoryId ??= stored('mr-player-id')?.replace(/^"|"$/g, '') ?? crypto.randomUUID();
     store('mr-player-id', memoryId);
     return memoryId;
   };

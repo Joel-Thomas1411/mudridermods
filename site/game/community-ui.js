@@ -3,9 +3,12 @@ import { buildCourse } from './community/courseBuilder.js';
 
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage blocked */ } };
+// Stored as a plain string, the same as leaderboard.js. Old values may be JSON-quoted.
 function playerId() {
-  let id = read('mr-player-id', null);
-  if (!id) { id = crypto.randomUUID(); write('mr-player-id', id); }
+  let id = null;
+  try { id = localStorage.getItem('mr-player-id'); } catch { /* storage blocked */ }
+  if (id) { try { id = JSON.parse(id) || null; } catch { /* already a plain id */ } }
+  if (!id) { id = crypto.randomUUID(); try { localStorage.setItem('mr-player-id', id); } catch { /* storage blocked */ } }
   return id;
 }
 function h(tag, props = {}, ...kids) {
