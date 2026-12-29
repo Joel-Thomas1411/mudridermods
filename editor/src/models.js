@@ -14,6 +14,14 @@ const repoTracks = import.meta.glob([
 ], { eager: true, query: '?url', import: 'default' });
 
 const TRAIL_MODELS = new Set(['ramp', 'kicker', 'big-kicker', 'berm', 'stairs', 'house']);
+// Jump/ramp sections cut from the official level tracks (site/game/props/*.glb).
+const OFFICIAL_RAMP_MODELS = new Set([
+  'jump-skills-kicker', 'jump-skills-table', 'jump-skills-full', 'jump-skills-roller',
+  'jump-rampage-kicker', 'jump-rampage-table', 'jump-rampage-roller',
+  'jump-dream-table', 'jump-dream-kicker', 'jump-snow-roller', 'jump-snow-kicker',
+  'jump-natural-table', 'jump-valparaiso-wood', 'jump-valparaiso-plank',
+  'jump-aline-kicker', 'jump-aline-roller',
+]);
 // Props captured from the official level scenes (site/game/props/*.glb).
 const LEVEL_MODELS = new Set([
   'rock-1', 'rock-2', 'rock-3', 'rock-4', 'rock-5', 'rock-6', 'rock-7', 'rock-snow', 'rock-mossy',
@@ -50,7 +58,9 @@ function collect() {
       url,
       // Path the official game page can fetch the same file from.
       src: `/game/props/${encodeURIComponent(file)}`,
-      group: TRAIL_MODELS.has(id) ? 'Trail models' : LEVEL_MODELS.has(id) ? 'Official levels' : 'Props',
+      group: TRAIL_MODELS.has(id) ? 'Trail models'
+        : OFFICIAL_RAMP_MODELS.has(id) ? 'Official ramps'
+        : LEVEL_MODELS.has(id) ? 'Official levels' : 'Props',
     });
   }
   for (const [p, url] of Object.entries(repoTracks)) {
@@ -59,7 +69,7 @@ function collect() {
     const id = file.replace(/\.[^.]+$/, '');
     out.push({ id, file, label: pretty(file), url, src: `/game/models/${encodeURIComponent(file)}`, group: 'Repo models' });
   }
-  const groupOrder = ['Trail models', 'Official levels', 'Props', 'Repo models'];
+  const groupOrder = ['Trail models', 'Official ramps', 'Official levels', 'Props', 'Repo models'];
   return out.sort((a, b) => {
     const g = groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group);
     return g !== 0 ? g : a.label.localeCompare(b.label);
@@ -67,7 +77,7 @@ function collect() {
 }
 
 export const MODELS = collect();
-export const MODEL_GROUPS = ['Trail models', 'Official levels', 'Props', 'Repo models']
+export const MODEL_GROUPS = ['Trail models', 'Official ramps', 'Official levels', 'Props', 'Repo models']
   .map(name => ({ name, items: MODELS.filter(m => m.group === name) }))
   .filter(g => g.items.length > 0);
 

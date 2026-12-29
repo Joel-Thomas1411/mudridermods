@@ -29,6 +29,44 @@ function makePropGroup(obj) {
   const cx = (box.min.x + box.max.x) / 2;
   const cz = (box.min.z + box.max.z) / 2;
   const maxDim = Math.max(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z, 0.001);
+  const sx = 4 / maxDim;
+  // Top-surface height profile along local +Z for rideable jump models.
+  // Empty bins are filled between the nearest sampled heights.
+  const BINS = 32;
+  const bins = new Float32Array(BINS).fill(-1);
+  obj.updateMatrixWorld(true);
+  obj.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes || !o.geometry.attributes.position) return;
+    const p = o.geometry.attributes.position;
+    const e = o.matrixWorld.elements;
+    const step = Math.max(1, Math.floor(p.count / 8000));
+    for (let i = 0; i < p.count; i += step) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+      const wy = e[1] * x + e[5] * y + e[9] * z + e[13];
+      const wz = e[2] * x + e[6] * y + e[10] * z + e[14];
+      const t = (wz - box.min.z) / Math.max(box.max.z - box.min.z, 1e-6);
+      const bi = Math.max(0, Math.min(BINS - 1, Math.floor(t * BINS)));
+      const ny = (wy - box.min.y) * sx;
+      if (ny > bins[bi]) bins[bi] = ny;
+    }
+  });
+  const filled = [];
+  for (let i = 0; i < BINS; i++) if (bins[i] >= 0) filled.push(i);
+  const heights = new Array(BINS).fill(0);
+  for (let k = 0; k < filled.length; k++) {
+    const a = filled[k], b = filled[k + 1];
+    if (b === undefined) {
+      for (let i = a; i < BINS; i++) heights[i] = bins[a];
+      break;
+    }
+    for (let i = a; i < b; i++) {
+      const f = (i - a) / (b - a);
+      heights[i] = bins[a] * (1 - f) + bins[b] * f;
+    }
+    if (k === filled.length - 2) heights[b] = bins[b];
+  }
+  const rawH = box.max.y - box.min.y;
+  const rideProfile = heights.map(v => Math.round(Math.max(0, Math.min(1, rawH > 1e-6 ? v / (rawH * sx) : 0)) * 1000) / 1000);
   obj.position.set(-cx, -box.min.y, -cz);
   obj.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   const inner = new Group();
@@ -38,10 +76,11 @@ function makePropGroup(obj) {
   outer.add(inner);
   // Normalised size before the prop scale, used by the collision code.
   outer.userData.localDims = {
-    w: (box.max.x - box.min.x) * (4 / maxDim),
-    h: (box.max.y - box.min.y) * (4 / maxDim),
-    d: (box.max.z - box.min.z) * (4 / maxDim),
+    w: (box.max.x - box.min.x) * sx,
+    h: rawH * sx,
+    d: (box.max.z - box.min.z) * sx,
   };
+  outer.userData.rideProfile = rideProfile;
   return outer;
 }
 

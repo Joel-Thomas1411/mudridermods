@@ -6,10 +6,11 @@
 // We wrap both hooks after the engine is created.
 //
 // Rideable models raise the ground under the rider:
-//   ramp, kicker, big-kicker, stairs, berm
+//   ramp, kicker, big-kicker, stairs, berm, jump-* models, wooden bridge/ramp/steps
 // Blocking models crash the rider on contact:
-//   house, rock, big-rock, trees, logs, sign, deck, ladder, post, bucket, stones, repo models
-// Grass and small bushes have no collision.
+//   house, rock, big-rock, trees, logs, sign, deck, ladder, post, bucket, stones,
+//   traffic-cone, tire, rock-flat, wooden-fence, cactus, agave, repo models
+// Grass, small plants and bushes have no collision.
 
 // Curved berm parameters. Keep in sync with scripts/make-props.mjs.
 const BERM = { rIn: 1.1, rOut: 2.9, halfAngle: 1.15, endFade: 0.3, height: 1.8 };
@@ -27,6 +28,17 @@ const RIDE_KIND = {
   stairs: 'ramp',
   berm: 'berm',
 };
+// Rideable models whose top-surface height profile comes from the model itself
+// (set in CustomMapPage makePropGroup). This covers the jump/ramp models cut
+// from the official levels and the wooden bridge, ramp and steps.
+const RIDE_PROFILE = new Set([
+  'jump-skills-kicker', 'jump-skills-table', 'jump-skills-full', 'jump-skills-roller',
+  'jump-rampage-kicker', 'jump-rampage-table', 'jump-rampage-roller',
+  'jump-dream-table', 'jump-dream-kicker', 'jump-snow-roller', 'jump-snow-kicker',
+  'jump-natural-table', 'jump-valparaiso-wood', 'jump-valparaiso-plank',
+  'jump-aline-kicker', 'jump-aline-roller',
+  'wooden-bridge', 'wooden-ramp', 'wooden-steps',
+]);
 
 const NO_SOLID = new Set(['grass', 'bush']);
 const TRUNK_LIKE = new Set(['tree', 'pine']);
@@ -38,13 +50,12 @@ const LEVEL_TREES = new Set([
   'pine-snow-big', 'pine-snow-tiny', 'dead-tree', 'dead-tree-small', 'palm-tree-1',
   'palm-tree-2', 'sapling',
 ]);
-// Plants, small decor and the wooden pieces have no collision yet.
+// Small plants, ground cover and the flat water plane have no collision.
 const LEVEL_DECOR = new Set([
   'plant-spiky', 'plant-spiky-orange', 'plant-spiky-teal', 'plant-gold', 'flower-purple', 'flowers-yellow',
   'flower-plant-yellow', 'flower-spike-purple', 'cone-tree-purple', 'cone-tree-pink', 'cone-tree-white',
-  'cone-tree-blue', 'dry-grass', 'grass-tuft', 'reed', 'weed', 'agave', 'cactus', 'fern', 'palm-bush',
-  'bush-dark', 'bush-berries', 'bush-light', 'bush-flowers', 'traffic-cone', 'tire', 'pond', 'rock-flat',
-  'wooden-bridge', 'wooden-ramp', 'wooden-steps', 'wooden-fence',
+  'cone-tree-blue', 'dry-grass', 'grass-tuft', 'reed', 'weed', 'fern', 'palm-bush',
+  'bush-dark', 'bush-berries', 'bush-light', 'bush-flowers', 'pond',
 ]);
 
 function modelName(prop) {
@@ -78,8 +89,9 @@ export function createPropPhysics(instance) {
       height: dims.h * scale,
       scale,
     };
-    if (RIDE_KIND[base]) {
-      info.kind = RIDE_KIND[base];
+    if (RIDE_KIND[base] || RIDE_PROFILE.has(base)) {
+      info.kind = RIDE_KIND[base] || 'profile';
+      if (info.kind === 'profile') info.profile = outer.userData?.rideProfile || null;
       rideables.push(info);
       return;
     }
@@ -117,6 +129,15 @@ export function createPropPhysics(instance) {
       if (Math.abs(lx) > p.halfX || lz < -p.halfZ || lz > p.halfZ) return 0;
       const t = (lz + p.halfZ) / (2 * p.halfZ);
       return p.height * t;
+    }
+    if (p.kind === 'profile') {
+      if (Math.abs(lx) > p.halfX || lz < -p.halfZ || lz > p.halfZ) return 0;
+      const prof = p.profile;
+      if (!prof || prof.length < 2) return 0;
+      const f = ((lz + p.halfZ) / (2 * p.halfZ)) * (prof.length - 1);
+      const i = Math.min(prof.length - 2, Math.max(0, Math.floor(f)));
+      const frac = f - i;
+      return p.height * (prof[i] * (1 - frac) + prof[i + 1] * frac);
     }
     // Curved banked berm.
     const k = BERM_NORM * p.scale;

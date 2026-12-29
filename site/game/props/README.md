@@ -15,6 +15,14 @@ To add a model:
 Trail models in this folder show under **Trail models** when their file name is one of
 `ramp`, `kicker`, `big-kicker`, `berm`, `stairs` or `house`. Any other name goes under **Props**.
 
+Ramps and jumps cut from the official level tracks use the `jump-<level>-<type>` name and show
+under **Official ramps**:
+`jump-skills-kicker`, `jump-skills-table`, `jump-skills-full`, `jump-skills-roller`,
+`jump-rampage-kicker`, `jump-rampage-table`, `jump-rampage-roller`, `jump-dream-table`, `jump-dream-kicker`,
+`jump-snow-roller`, `jump-snow-kicker`, `jump-natural-table`, `jump-valparaiso-wood`,
+`jump-valparaiso-plank`, `jump-aline-kicker`, `jump-aline-roller`.
+Each file is the part of the official track around one jump. It rises toward +Z like the trail ramps.
+
 Current models: `ramp`, `kicker`, `big-kicker`, `berm`, `stairs`, `house`,
 `tree`, `pine`, `rock`, `big-rock`, `bush`, `grass`, `logs`, `trail-sign`,
 `ladder`, `deck`, `post`, `bucket`, `stones`.
@@ -23,9 +31,13 @@ Current models: `ramp`, `kicker`, `big-kicker`, `berm`, `stairs`, `house`,
 `site/game/community/propCollisions.js` reads the model size and adds collisions:
 - Rideable surfaces: `ramp`, `kicker`, `big-kicker`, `stairs`, `berm` raise the
   ground under the rider so the bike rolls over them and launches.
+- The `jump-*` models and `wooden-bridge`, `wooden-ramp`, `wooden-steps` are
+  rideable too. Their height profile comes from the model itself, so kickers,
+  tabletops, full jumps, rollers and wooden pieces all match their shape.
 - Solid blockers: `house`, `rock`, `big-rock`, trees, logs, sign, deck, ladder,
-  post, bucket, stones and repo models crash the rider on impact.
-- `grass` and `bush` have no collision.
+  post, bucket, stones, `traffic-cone`, `tire`, `rock-flat`, `wooden-fence`,
+  `cactus`, `agave` and repo models crash the rider on impact.
+- `grass`, `bush`, small plants and `pond` have no collision.
 
 The game serves the same files at `/game/props/<file>.glb`.
 
