@@ -139,4 +139,3 @@
   .mr-shimmer::after{animation:none}
   .mr-btn,.mr-home-item,.mr-home-chevron,.mr-card{transition:none}
 }
-.mr-invite{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:50;padding:8px 14px;border-radius:8px;border:1px solid #ffffff40;background:#000c;color:#ffc83d;pointer-events:auto}

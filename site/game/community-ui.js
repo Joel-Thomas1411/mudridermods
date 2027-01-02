@@ -441,14 +441,3 @@ function addButtons() {
 new MutationObserver(addButtons).observe(document.documentElement, { childList: true, subtree: true });
 addButtons();
 
-// In a community room, offer the current address as an invite link.
-setInterval(() => {
-  const params = new URLSearchParams(location.search);
-  const show = location.pathname.startsWith('/game/custom') && params.has('level') && params.has('mp');
-  let invite = document.querySelector('.mr-invite');
-  if (!show) invite?.remove();
-  else if (!invite) {
-    invite = button('Copy invite link', () => navigator.clipboard.writeText(location.href).then(() => { invite.textContent = 'Link copied'; }, () => prompt('Copy this link', location.href)), { className: 'mr-invite' });
-    document.body.append(invite);
-  }
-}, 1000);
