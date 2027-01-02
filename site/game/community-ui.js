@@ -153,10 +153,19 @@ function card(level, { openReport }) {
   }, { className: 'mr-btn mr-btn-secondary mr-like' });
   like.setAttribute('aria-pressed', String(liked()));
 
-  const host = button('Host', () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const code = Array.from(crypto.getRandomValues(new Uint8Array(10)), n => chars[n % 32]).join('');
-    location.assign(`/game/custom?level=${level.id}&mp=${code}`);
+  const host = button('Host', async () => {
+    host.disabled = true;
+    host.textContent = 'Creating…';
+    try {
+      const res = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ level: level.id }) });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.code) throw new Error(data?.message || 'Could not create a room code.');
+      location.assign(`/game/custom?level=${level.id}&mp=${data.code}`);
+    } catch (e) {
+      host.disabled = false;
+      host.textContent = 'Host';
+      status.textContent = e.message;
+    }
   }, { className: 'mr-btn mr-btn-secondary mr-host' });
   host.setAttribute('aria-label', `Host multiplayer on ${level.name}`);
 
@@ -385,16 +394,36 @@ function menuItem(label, onclick) {
     h('span', { className: 'g-display mr-home-label', textContent: label }), chevron());
 }
 
+const watchedMenus = new WeakSet();
+// React can re-add its own buttons after closes a panel, which puts them after ours.
+// Keep the two community buttons at the end of the menu every time its children change.
+function placeCommunityButtons(menu, create, browse) {
+  const kids = [...menu.children];
+  if (kids.at(-2) !== create || kids.at(-1) !== browse) menu.append(create, browse);
+}
 function addButtons() {
   const menu = document.querySelector('.g-home-menu');
-  if (!menu || menu.querySelector('[data-mr-community]')) return;
+  if (!menu) return;
   const logo = menu.closest('.gui')?.querySelector('h1');
   if (logo) logo.classList.add('mr-home-logo');
-  const create = menuItem('Create a map', () => location.assign('/level-editor/'));
-  const browse = menuItem('Community maps', openBrowser);
-  create.dataset.mrCommunity = '';
-  browse.dataset.mrCommunity = '';
-  menu.append(create, browse);
+  let create = menu.querySelector('[data-mr-community="create"]');
+  let browse = menu.querySelector('[data-mr-community="browse"]');
+  if (!create) {
+    create = menuItem('Create a map', () => location.assign('/level-editor/'));
+    create.dataset.mrCommunity = 'create';
+  }
+  if (!browse) {
+    browse = menuItem('Community maps', openBrowser);
+    browse.dataset.mrCommunity = 'browse';
+  }
+  placeCommunityButtons(menu, create, browse);
+  if (watchedMenus.has(menu)) return;
+  watchedMenus.add(menu);
+  const observer = new MutationObserver(() => {
+    if (!menu.isConnected) { observer.disconnect(); return; }
+    placeCommunityButtons(menu, create, browse);
+  });
+  observer.observe(menu, { childList: true });
   // Arrow keys move focus through all menu items, including the two new ones.
   menu.addEventListener('keydown', e => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;

@@ -20,12 +20,58 @@ const MAPS=new Set(['ground','hall','harbor','shore','city','skills','rampage','
 const BIKES=new Set(['atherton','bmx','city','dh','dj','enduro','eurus','fat','hardtail','kids','klunker','raaw','sego','stumpjumper','superv','trail','trials','v10','yeti','yt','zaskar']);
 export function validRoom(map,room){return MAPS.has(map)&&(room==='public'||/^[A-Z2-9]{10}$/.test(room||'')||(/^[0-9]{8}$/.test(room||'')&&[...MAPS][Number(room.slice(0,2))-1]===map))}
 export function validPose(m){return m&&m.type==='pose'&&BIKES.has(m.bike)&&Array.isArray(m.pose)&&m.pose.length===32&&m.pose[0]!==null&&m.pose.every((a,i)=>a===null?i!==0:Array.isArray(a)&&a.length===10&&a.every((v,j)=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<(j<3?(i===0?100000:20):j<7?1.001:20))&&a.slice(3,7).reduce((s,x)=>s+x*x,0)>.8&&a.slice(3,7).reduce((s,x)=>s+x*x,0)<1.2&&a.slice(7).every(x=>x>=0));}
+// Short room codes for community maps: 6 characters from 32 unambiguous symbols (no 0, 1, I or O).
+export const ROOM_CODE_ALPHABET='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+export const ROOM_CODE_RE=/^[A-HJ-NP-Z2-9]{6}$/;
+export function makeShortCode(){const bytes=crypto.getRandomValues(new Uint8Array(6));return Array.from(bytes,n=>ROOM_CODE_ALPHABET[n%ROOM_CODE_ALPHABET.length]).join('')}
 // Published community levels, cached ~60 s, so a removed level stops accepting joins within a minute.
 const liveLevels=new Map();
 async function isLive(db,id){if(!db)return false;if(liveLevels.get(id)>Date.now())return true;const ok=!!await db.prepare("SELECT 1 FROM levels WHERE id=?1 AND status='published'").bind(id).first();if(ok){if(liveLevels.size>500)liveLevels.clear();liveLevels.set(id,Date.now()+60000)}return ok}
-export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname==='/api/leaderboard')return leaderboard(request,env);if(url.pathname==='/api/ghosts'||url.pathname.startsWith('/game-replays/'))return ghosts(request,env);if(/^\/api\/(levels|admin)(\/|$)/.test(url.pathname))return levels(request,env);// Serve the game page for custom maps directly: the _redirects rewrite answers 307 and drops ?level=.
+// A short code identifies one community level. The code is stored in a small Durable Object (name prefix code:).
+async function roomCodes(request,env,url){
+ try{
+  if(request.method==='POST'&&url.pathname==='/api/rooms'){
+   let data;try{data=await request.json()}catch{return Response.json({message:'Bad request'},{status:400})}
+   const level=typeof data?.level==='string'?data.level:'';
+   if(!/^[0-9a-f]{16}$/.test(level))return Response.json({message:'Invalid level ID'},{status:400});
+   if(!await isLive(env.DB,level))return Response.json({message:'Level not available'},{status:404});
+   for(let i=0;i<8;i++){
+    const code=makeShortCode();
+    const res=await env.ROOMS.get(env.ROOMS.idFromName('code:'+code)).fetch('https://room-code/claim',{method:'POST',body:JSON.stringify({level})});
+    if(res.ok)return Response.json({code,level},{status:201});
+    if(res.status!==409)break;
+   }
+   return Response.json({message:'Could not create a room code. Try again.'},{status:503});
+  }
+  const m=/^\/api\/rooms\/([A-Za-z0-9]+)$/.exec(url.pathname);
+  if(request.method==='GET'&&m){
+   const code=m[1].toUpperCase();
+   if(!ROOM_CODE_RE.test(code))return Response.json({message:'Invalid room code'},{status:400});
+   const res=await env.ROOMS.get(env.ROOMS.idFromName('code:'+code)).fetch('https://room-code/get');
+   if(!res.ok)return Response.json({message:'Room code not found'},{status:404});
+   const data=await res.json().catch(()=>null);
+   if(!data?.level||!await isLive(env.DB,data.level))return Response.json({message:'Room code not found'},{status:404});
+   return Response.json({code,level:data.level});
+  }
+  return Response.json({message:'Not found'},{status:404});
+ }catch(e){console.error('rooms',e?.message);return Response.json({message:'Something went wrong'},{status:500})}
+}
+// Server health: checks the bindings and the database. 200 when every check passes, 503 otherwise.
+export async function health(request,env){
+ const checks={worker:true,assets:!!env?.ASSETS,rooms:!!env?.ROOMS&&typeof env.ROOMS.idFromName==='function'};
+ try{
+  if(!env?.DB)throw new Error('DB binding missing');
+  const one=await env.DB.prepare('SELECT 1 AS ok').first();
+  checks.database=one?.ok===1;
+  const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='levels'").first();
+  checks.levels=!!table;
+ }catch{checks.database=false;checks.levels=false}
+ const ok=Object.values(checks).every(Boolean);
+ return Response.json({ok,checks,now:new Date().toISOString()},{status:ok?200:503});
+}
+export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname==='/health')return health(request,env);if(url.pathname==='/api/rooms'||url.pathname.startsWith('/api/rooms/'))return roomCodes(request,env,url);if(url.pathname==='/api/leaderboard')return leaderboard(request,env);if(url.pathname==='/api/ghosts'||url.pathname.startsWith('/game-replays/'))return ghosts(request,env);if(/^\/api\/(levels|admin)(\/|$)/.test(url.pathname))return levels(request,env);// Serve the game page for custom maps directly: the _redirects rewrite answers 307 and drops ?level=.
   if(url.pathname==='/game/custom'||url.pathname==='/game/custom/')return env.ASSETS.fetch(new Request(new URL('/game/',url),request));
-  if(url.pathname==='/api/multiplayer/health')return Response.json({ok:true,version:4});if(url.pathname==='/api/multiplayer/scooter.glb')return env.ASSETS.fetch(new Request(new URL('/private/mobility.glb',url)));if(url.pathname==='/api/multiplayer/socket'){if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket required',{status:426});if(request.headers.get('Origin')!==url.origin)return new Response('Origin rejected',{status:403});const map=url.searchParams.get('map'),room=url.searchParams.get('room');let name=map+':'+room;if(map==='custom'){const level=url.searchParams.get('level');if(!/^[0-9a-f]{16}$/.test(level||'')||!(room==='public'||/^[A-Z2-9]{10}$/.test(room||'')))return new Response('Invalid room',{status:400});if(!await isLive(env.DB,level))return new Response('Level not available',{status:404});name='custom:'+level+':'+room}else if(!validRoom(map,room))return new Response('Invalid room',{status:400});return env.ROOMS.get(env.ROOMS.idFromName(name)).fetch(request)}if(url.pathname.toLowerCase().startsWith('/private')){if(!env.BIKE_CODE||request.headers.get('X-Bike-Code')!==env.BIKE_CODE)return new Response('Not found',{status:404});return env.ASSETS.fetch(new Request(url,{method:'GET'}))}return env.ASSETS.fetch(request)}};
+  if(url.pathname==='/api/multiplayer/health')return Response.json({ok:true,version:4});if(url.pathname==='/api/multiplayer/scooter.glb')return env.ASSETS.fetch(new Request(new URL('/private/mobility.glb',url)));if(url.pathname==='/api/multiplayer/socket'){if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')return new Response('WebSocket required',{status:426});if(request.headers.get('Origin')!==url.origin)return new Response('Origin rejected',{status:403});const map=url.searchParams.get('map'),room=url.searchParams.get('room');let name=map+':'+room;if(map==='custom'){const level=url.searchParams.get('level');if(!/^[0-9a-f]{16}$/.test(level||'')||!(room==='public'||/^[A-Z2-9]{10}$/.test(room||'')||ROOM_CODE_RE.test(room||'')))return new Response('Invalid room',{status:400});if(!await isLive(env.DB,level))return new Response('Level not available',{status:404});name='custom:'+level+':'+room}else if(!validRoom(map,room))return new Response('Invalid room',{status:400});return env.ROOMS.get(env.ROOMS.idFromName(name)).fetch(request)}if(url.pathname.toLowerCase().startsWith('/private')){if(!env.BIKE_CODE||request.headers.get('X-Bike-Code')!==env.BIKE_CODE)return new Response('Not found',{status:404});return env.ASSETS.fetch(new Request(url,{method:'GET'}))}return env.ASSETS.fetch(request)}};
 export class RideRoom {
  constructor(ctx){this.ctx=ctx;this.pos=new Map();this.tag=null;this.race=null;this.ta=null;this.mode=null;this.ctf=null;this.tricks=null;this.nightCollide=false;this.map=null;this.move=null;ctx.blockConcurrencyWhile?.(async()=>{this.nightCollide=(await ctx.storage.get('nightCollide'))===true;this.map=(await ctx.storage.get('map'))??null;this.move=(await ctx.storage.get('move'))??null;this.tricks=(await ctx.storage.get('tricks'))??null;this.tag=(await ctx.storage.get('tag'))??null;this.race=(await ctx.storage.get('race'))??null;this.ta=(await ctx.storage.get('ta'))??null;this.ctf=(await ctx.storage.get('ctf'))??null;const m=await ctx.storage.get('mode');this.mode=validMode(m)?m:null})}
  sockets(){return this.ctx.getWebSockets().filter(s=>s.readyState===1)}
@@ -65,7 +111,6 @@ export class RideRoom {
  onModeMessage(ws,a,m){
   if(hostOf(this.roster())!==a.id){this.send(ws,{type:'modeError',message:'Only the host can change the game mode'});return}
   if(!validMode(m.mode))return;
-  if(a.home==='custom'&&(m.mode==='tag'||m.mode==='ctf')){this.send(ws,{type:'modeError',message:'Tag and Capture the Flag are not available on community maps'});return}
   const col=m.mode==='night'&&m.collisions===true;   // Night Ride's optional collisions switch
   if(m.mode===this.mode&&col===this.nightCollide)return;
   if(m.mode===this.mode){this.nightCollide=col;this.commit(undefined,true);return}   // same mode, only the switch changed: keep the round
@@ -139,7 +184,7 @@ export class RideRoom {
  onJoin(){const roster=this.roster(),ids=roster.map(r=>r.id),now=Date.now();if(roster.length<=1&&!this.moving()){this.tag=null;this.race=null;this.ta=null;this.ctf=null;this.tricks=null;this.mode=null;this.nightCollide=false}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now)}this.commit(undefined,true)}
  onLeave(ws,a){this.pos.delete(a.id);const roster=this.roster(ws),ids=roster.map(r=>r.id),now=Date.now();if(!roster.length&&!this.moving()){this.tag=null;this.race=null;this.ta=null;this.ctf=null;this.tricks=null;this.mode=null;this.nightCollide=false}else{this.tag=syncRiders(this.tag,ids,this.pos,now);this.race=syncRacers(this.race,ids,now);dropOpenRun(this.ta,a.id);T.dropOpenRun(this.tricks,a.id)}this.commit(ws,true)}
  async alarm(){const now=Date.now();if(this.mode==='tag'&&this.tag)this.tickTag(now);else if(this.mode==='race')this.tickRace(now);else if(this.mode==='timeattack')this.tickTa(now);else if(this.mode==='ctf')this.tickCtf(now);else if(this.mode==='tricks')this.tickTricks(now);this.armAlarm()}
- async fetch(request){const pair=new WebSocketPair(),client=pair[0],server=pair[1];if(this.sockets().length>=8){this.ctx.acceptWebSocket(server);this.send(server,{type:'error',message:'Room full (8 riders)'});server.close(1008,'Room full');return new Response(null,{status:101,webSocket:client})}const id=crypto.randomUUID(),query=new URL(request.url).searchParams,home=query.get('map'),priv=/^[0-9]{8}$/.test(query.get('room')||'');if(!this.sockets().length&&!this.moving()){this.map=null;this.move=null}const ticket=query.get('ticket'),kept=this.moving()?this.move.tickets[ticket]:undefined;if(kept!==undefined)delete this.move.tickets[ticket];const used=new Set(this.sockets().map(s=>s.deserializeAttachment()?.rider)),held=new Set(this.moving()?Object.values(this.move.tickets):[]),free=Array.from({length:8},(_,i)=>i+1).filter(n=>!used.has(n));const rider=free.includes(kept)?kept:free.find(n=>!held.has(n))??free[0];this.ctx.acceptWebSocket(server);server.serializeAttachment({id,rider,home,priv,last:0,lastChat:0});this.send(server,{type:'welcome',id,count:this.sockets().length,map:priv?this.map??home:null});this.broadcast({type:'count',count:this.sockets().length});this.onJoin();return new Response(null,{status:101,webSocket:client})}
+ async fetch(request){const u=new URL(request.url);if(u.hostname==='room-code'){try{if(u.pathname==='/claim'&&request.method==='POST'){const data=await request.json().catch(()=>null),level=typeof data?.level==='string'?data.level:'';if(!/^[0-9a-f]{16}$/.test(level))return Response.json({message:'Invalid level'},{status:400});if(await this.ctx.storage.get('level'))return Response.json({message:'Code in use'},{status:409});await this.ctx.storage.put('level',level);return Response.json({ok:true})}if(u.pathname==='/get'){const level=await this.ctx.storage.get('level');return level?Response.json({level}):Response.json({message:'Unknown code'},{status:404})}return new Response('Not found',{status:404})}catch{return Response.json({message:'Bad request'},{status:400})}}const pair=new WebSocketPair(),client=pair[0],server=pair[1];if(this.sockets().length>=8){this.ctx.acceptWebSocket(server);this.send(server,{type:'error',message:'Room full (8 riders)'});server.close(1008,'Room full');return new Response(null,{status:101,webSocket:client})}const id=crypto.randomUUID(),query=new URL(request.url).searchParams,home=query.get('map'),priv=/^[0-9]{8}$/.test(query.get('room')||'');if(!this.sockets().length&&!this.moving()){this.map=null;this.move=null}const ticket=query.get('ticket'),kept=this.moving()?this.move.tickets[ticket]:undefined;if(kept!==undefined)delete this.move.tickets[ticket];const used=new Set(this.sockets().map(s=>s.deserializeAttachment()?.rider)),held=new Set(this.moving()?Object.values(this.move.tickets):[]),free=Array.from({length:8},(_,i)=>i+1).filter(n=>!used.has(n));const rider=free.includes(kept)?kept:free.find(n=>!held.has(n))??free[0];this.ctx.acceptWebSocket(server);server.serializeAttachment({id,rider,home,priv,last:0,lastChat:0});this.send(server,{type:'welcome',id,count:this.sockets().length,map:priv?this.map??home:null});this.broadcast({type:'count',count:this.sockets().length});this.onJoin();return new Response(null,{status:101,webSocket:client})}
  webSocketMessage(ws,message){if(typeof message!=='string'||message.length>16000)return;const a=ws.deserializeAttachment();if(!a)return;const now=Date.now();let m;try{m=JSON.parse(message)}catch{return}if(m?.type==='chat'){if(now-(a.lastChat??0)<1500)return;a.lastChat=now;ws.serializeAttachment(a);const text=Number.isInteger(m.message)?CHAT_MESSAGES[m.message]:cleanChat(m.message);if(!text){this.send(ws,{type:'chatError',message:'Message blocked. Keep chat respectful and avoid personal details or links.'});return}this.broadcast({type:'chat',id:a.id,rider:a.rider,message:text});return}if(m?.type==='tag'){this.onTagMessage(ws,a,m,now);return}if(m?.type==='ctf'){this.onCtfMessage(ws,a,m,now);return}if(m?.type==='map'){this.onMapMessage(ws,a,m,now);return}if(m?.type==='mode'){this.onModeMessage(ws,a,m);return}if(m?.type==='race'){this.onRaceMessage(ws,a,m,now);return}if(m?.type==='ta'){this.onTaMessage(ws,a,m,now);return}if(m?.type==='tricks'){this.onTricksMessage(ws,a,m,now);return}if(now-a.last<40||!validPose(m))return;a.last=now;ws.serializeAttachment(a);this.onPose(a,m,now);this.broadcast({type:'pose',id:a.id,bike:m.bike,skin:m.skin===true&&m.bike==='city'||undefined,frame:Number.isInteger(m.frame)&&m.frame>=0&&m.frame<=0xffffff?m.frame:undefined,pose:m.pose},ws)}
  webSocketClose(ws,code,reason){const a=ws.deserializeAttachment();if(a)this.broadcast({type:'leave',id:a.id},ws);this.broadcast({type:'count',count:this.sockets().filter(s=>s!==ws).length},ws);if(a)this.onLeave(ws,a);try{ws.close(code===1006?1000:code,reason)}catch{}}
  webSocketError(ws){this.webSocketClose(ws,1011,'Connection error')}

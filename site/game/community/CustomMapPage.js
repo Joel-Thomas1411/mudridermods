@@ -269,11 +269,35 @@ export default function CustomMapPage() {
     setLoadError(null);
     setFinishTimeMs(null);
 
-    // A typed join code arrives as ?mp=<levelId>-<code>: rewrite it to ?level=&mp=.
-    const join = /^([0-9a-f]{16})-([A-Z2-9]{10})$/.exec(new URLSearchParams(search).get('mp') || '');
+    // A typed join code arrives as ?mp=<levelId>-<code> or a short code: rewrite it to ?level=&mp=.
+    const params = new URLSearchParams(search);
+    const mp = params.get('mp') || '';
+    const join = /^([0-9a-f]{16})-([A-Z2-9]{10})$/.exec(mp);
     if (join) {
       window.location.replace(`/game/custom?level=${join[1]}&mp=${join[2]}`); // full load: this page does not follow router search changes
       return undefined;
+    }
+    // A short community room code has no level in the URL: ask the server which level it belongs to.
+    if (!params.get('level') && /^[A-HJ-NP-Z2-9]{6}$/.test(mp.toUpperCase())) {
+      fetch('/api/rooms/' + encodeURIComponent(mp.toUpperCase()), { cache: 'no-store', signal: controller.signal })
+        .then(res => {
+          if (res.status === 404) throw new Error('This room code was not found.');
+          if (!res.ok) throw new Error(`Could not look up the room code (HTTP ${res.status}).`);
+          return res.json();
+        })
+        .then(data => {
+          if (!active || !data?.level) return;
+          window.location.replace(`/game/custom?level=${data.level}&mp=${mp.toUpperCase()}`);
+        })
+        .catch(err => {
+          if (!active || err?.name === 'AbortError') return;
+          setLoadError(err?.message || 'Could not look up the room code.');
+          markReady();
+        });
+      return () => {
+        active = false;
+        controller.abort();
+      };
     }
 
     loadRecipe(search, controller.signal)
